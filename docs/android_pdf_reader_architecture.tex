@@ -1,0 +1,640 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{amsmath}
+\usepackage[htt]{hyphenat}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{enumitem}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,shapes.geometric,calc}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{microtype}
+
+\definecolor{accent}{HTML}{1F4E79}
+\definecolor{codebg}{HTML}{F5F6F8}
+\hypersetup{colorlinks=true,linkcolor=accent,urlcolor=accent,citecolor=accent}
+\titleformat{\section}{\Large\bfseries\color{accent}}{\thesection}{0.7em}{}
+\titleformat{\subsection}{\large\bfseries\color{accent!85!black}}{\thesubsection}{0.6em}{}
+\titleformat{\subsubsection}{\normalsize\bfseries}{\thesubsubsection}{0.5em}{}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small PDF Reader --- Architecture Report}
+\fancyhead[R]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\lstdefinelanguage{Kotlin}{
+  morekeywords={interface,data,class,val,var,fun,suspend,enum,object,import,package,override,private,return,if,else,when,null,true,false,is,in},
+  sensitive=true,
+  morecomment=[l]{//},
+  morecomment=[s]{/*}{*/},
+  morestring=[b]"
+}
+\lstset{
+  language=Kotlin,
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{codebg},
+  frame=single,
+  rulecolor=\color{gray!40},
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false
+}
+
+\newcommand{\code}[1]{\texttt{#1}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\setlength{\emergencystretch}{3em}
+
+\title{\vspace{-1.2cm}\textbf{\color{accent}Native Android PDF Reader}\\[0.3em]
+\large Architecture Report}
+\author{Offline-first PDF reading, structure recognition, OCR, incremental TTS and search}
+\date{18 December 2026 \quad\textbar\quad Version 1.0 (pre-implementation baseline)}
+
+\begin{document}
+\maketitle
+\thispagestyle{fancy}
+
+\begin{abstract}
+This report specifies the architecture of \emph{PDF Reader}, a native Android application written in Kotlin with Jetpack Compose and Material~3. It describes an offline-first, multi-module system in which PDF rasterisation, text extraction, OCR, document-structure recognition, incremental text-to-speech (TTS), audio playback, search, annotations and the document library operate as coordinated but independent subsystems. The document is written before any application source code exists and serves as the baseline against which the implementation and its verification are reported in the companion reports \code{docs/android\_pdf\_reader\_implementation.tex} and \code{docs/android\_pdf\_reader\_performance.tex}.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+%======================================================================
+\section{Scope, constraints and engineering principles}
+%======================================================================
+
+The application reads PDF documents that live in user-authorised folders on the device. No Internet connection, account, cloud service or remote processing is required for any primary feature; OCR, language detection, search and TTS voice discovery run locally. The system never modifies the original PDF files: annotations, bookmarks, extracted text, OCR results and reading positions are stored in the application database, and highlights are drawn as an overlay above the rendered page.
+
+The following constraints shape every decision in this report:
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+  \item \textbf{Repository state.} The repository was inspected before design and was found to be empty; there is no legacy code, Gradle configuration, SDK constraint or documentation to preserve. The toolchain available on the development machine defines the compatibility envelope (Section~\ref{sec:stack}).
+  \item \textbf{Modularity.} Feature modules never depend on implementation classes of unrelated feature modules. Shared contracts (models, repository interfaces, service ports, the processing coordinator) live in \code{core:common}. The application module is the only place that wires feature implementations together through Hilt.
+  \item \textbf{Main-thread discipline.} Rasterisation, text extraction, OCR, synthesis, indexing and disk I/O never run on the main thread. Expensive work is gated by a priority-aware coordinator with bounded concurrency and cancellation.
+  \item \textbf{Bounded resources.} Every queue, buffer and cache has an explicit upper bound. Whole documents are never loaded into memory; pages and their text are produced lazily and streamed through bounded channels.
+  \item \textbf{Honest capability handling.} TTS voices, speech engines and OCR quality vary by device. Missing voices are reported, never silently replaced (in particular Brazilian Portuguese is never substituted for European Portuguese). Word-level TTS synchronisation is treated as an optional capability with sentence- and chunk-level fallbacks.
+  \item \textbf{Verification.} Each implementation phase ends with a build, automated tests and an update to the implementation report. Performance claims are only recorded from measurements taken on available hardware.
+\end{itemize}
+
+%======================================================================
+\section{Technology stack and compatibility baseline}\label{sec:stack}
+%======================================================================
+
+The development machine provides Android SDK Platform~35, Build-Tools~35.0.0 (only), JDK~21, and Gradle distributions 8.10.2, 9.7.1 and 9.8.1. A previously built project on the same machine establishes a known-good combination of Android Gradle Plugin~8.8.1, Kotlin~2.1.0, KSP~2.1.0-1.0.29, Hilt~2.56.2, Room~2.7.1 and Compose BOM~2025.02.00. Because only \code{android-35} platform is installed and disk space is limited, the project stays on \code{compileSdk = 35}, \code{targetSdk = 35} and \code{minSdk = 26}, and avoids AndroidX releases newer than early 2025 that would require \code{compileSdk = 36}.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabularx}{\textwidth}{L{4.0cm}L{4.4cm}X}
+\toprule
+\textbf{Concern} & \textbf{Choice} & \textbf{Rationale / compatibility note} \\
+\midrule
+Language / UI & Kotlin 2.1.0, Compose BOM 2025.02.00, Material 3 & Compose compiler supplied by the Kotlin Compose plugin; no separate compiler version pinning. \\
+Build & AGP 8.8.1, Gradle 8.10.2, JDK 21, \code{build-logic} convention plugins & Gradle 8.10.2 is required by AGP 8.8 and already cached. \\
+DI & Hilt 2.56.2 with KSP & KSP version matches Kotlin 2.1.0 exactly. \\
+Persistence & Room 2.7.1, DataStore Preferences 1.1.2 & Room for structured data, DataStore for lightweight UI preferences. \\
+Navigation & Navigation Compose 2.8.6, hilt-navigation-compose 1.2.0 & Single-activity architecture. \\
+Background work & WorkManager 2.10.0 + hilt-work 1.2.0 & Persistent deferrable jobs only; never active audio playback. \\
+PDF rendering & Android \code{PdfRenderer} and PDFium (\code{com.github.mhiew:pdfium-android:1.9.2}) behind \code{PdfEngine} & Both are Java/Android artefacts compatible with Kotlin 2.1; no newer PDFium binding requiring Kotlin 2.3 metadata is used. \\
+PDF text & PDFBox-Android 2.0.27.0 & Provides text with coordinates, font sizes and outlines; Java bytecode, independent of Kotlin version. \\
+OCR & ML Kit Text Recognition v2, bundled Latin model (\code{text-recognition:16.0.1}) & Model ships inside the APK; recognition works offline for Latin script (Portuguese and English). \\
+TTS & \code{android.speech.tts.TextToSpeech} & Platform API; voices discovered at runtime. \\
+Audio playback & Media3 ExoPlayer + MediaSession (\code{media3-exoplayer}, \code{media3-session} 1.5.1) & Compatible with compile SDK 35; provides \code{MediaSessionService}, notification and audio focus. \\
+Storage & Storage Access Framework (\code{ACTION\_OPEN\_DOCUMENT\_TREE}, \code{DocumentFile}, \code{ContentResolver}) & Scoped storage compliance; persistent URI permissions. \\
+Testing & JUnit 4, \code{kotlinx-coroutines-test}, AndroidX Test, Room testing, Compose UI test & Unit tests on the JVM, instrumented tests on an emulator. \\
+\bottomrule
+\end{tabularx}
+\caption{Technology baseline chosen after repository and toolchain inspection.}
+\end{table}
+
+\paragraph{Compatibility risks identified before coding.}
+(1) Recent PDFium bindings (\code{io.legere:pdfiumandroid} 2.x/3.x) are compiled with Kotlin 2.3/2.4 metadata and cannot be consumed by Kotlin 2.1; the maintained \code{com.github.mhiew:pdfium-android:1.9.2} fork is Java-based, published on Maven Central and bundles \code{x86\_64}, \code{arm64-v8a}, \code{armeabi-v7a} and \code{x86} libraries. (2) PDFBox-Android pulls Bouncy Castle artefacts; they are retained for encrypted-PDF support. (3) AndroidX libraries released after mid-2025 may demand compile SDK 36, which is not installed, so versions are pinned to early 2025. (4) \code{targetSdk 35} enforces edge-to-edge, runtime notification permission for foreground-service notifications, and a declared \code{mediaPlayback} foreground-service type.
+
+%======================================================================
+\section{Overall architecture}
+%======================================================================
+
+The application follows Clean Architecture and MVVM inside a single Android process. Three layers are distinguished conceptually and enforced by Gradle module boundaries:
+\begin{enumerate}[leftmargin=1.4em,itemsep=2pt]
+  \item \textbf{Domain contracts} (\code{core:common}): immutable models, repository interfaces, service ports, priority definitions, text normalisation utilities and the priority-aware processing coordinator. Pure JVM module, no Android dependencies, unit-testable in milliseconds.
+  \item \textbf{Infrastructure} (\code{core:database}, \code{core:datastore}, \code{core:filesystem}, \code{core:pdf-engine}, \code{core:media}, \code{core:design-system}): concrete persistence, SAF access, PDF engines, Media3 playback service and theming. Each exposes Hilt bindings and hides implementation types.
+  \item \textbf{Features} (\code{feature:library}, \code{feature:viewer}, \code{feature:tts}, \code{feature:document-structure}, \code{feature:ocr}, \code{feature:search}, \code{feature:annotations}, \code{feature:bookmarks}, \code{feature:settings}): Compose screens, ViewModels, use cases and feature-specific implementations of domain ports.
+\end{enumerate}
+The \code{app} module contains \code{MainActivity}, \code{AppNavigation}, \code{Application}, WorkManager workers, Hilt modules that bind cross-feature ports, and the manifest. Hilt assembles the object graph at compile time; a feature receives another feature's capability only through a \code{core:common} interface (for example, the TTS module calls \code{DocumentTextProvider} and does not reference the document-structure module).
+
+\begin{figure}[h]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw, rounded corners=2pt, align=center, minimum height=0.75cm, inner sep=2pt, fill=blue!4},
+  app/.style={box, fill=accent!12},
+  feat/.style={box, fill=teal!8},
+  core/.style={box, fill=orange!8},
+  arr/.style={-{Latex[length=2mm]}, draw=gray!70!black}
+]
+\node[app, minimum width=12.4cm] (app) {\textbf{app}: MainActivity, AppNavigation, Application, Workers, Hilt wiring};
+\node[feat, below=0.4cm of app, xshift=-5.05cm, minimum width=2.3cm] (lib) {\shortstack{feature\\library}};
+\node[feat, right=0.12cm of lib, minimum width=2.2cm] (view) {\shortstack{feature\\viewer}};
+\node[feat, right=0.12cm of view, minimum width=2.1cm] (tts) {\shortstack{feature\\tts}};
+\node[feat, right=0.12cm of tts, minimum width=2.3cm] (search) {\shortstack{feature\\search}};
+\node[feat, right=0.12cm of search, minimum width=2.4cm] (doc) {\shortstack{feature\\doc-struct.}};
+\node[feat, right=0.12cm of doc, minimum width=1.9cm] (ocr) {\shortstack{feature\\ocr}};
+\node[feat, right=0.12cm of ocr, minimum width=2.4cm] (ann) {\shortstack{feature\\annotations}};
+\node[feat, right=0.12cm of ann, minimum width=2.3cm] (bm) {\shortstack{feature\\bookmarks}};
+\node[feat, right=0.12cm of bm, minimum width=2.2cm] (set) {\shortstack{feature\\settings}};
+\node[core, below=0.5cm of doc, xshift=-0.95cm, minimum width=13.2cm, minimum height=0.7cm] (common) {\textbf{core:common}: models, repository interfaces, service ports, normalisation, PriorityProcessingCoordinator};
+\node[core, below=0.3cm of common, xshift=-5.3cm, minimum width=2.0cm] (db) {core:database};
+\node[core, right=0.1cm of db, minimum width=2.0cm] (ds) {core:datastore};
+\node[core, right=0.1cm of ds, minimum width=2.1cm] (fs) {core:filesystem};
+\node[core, right=0.1cm of fs, minimum width=2.2cm] (pdf) {core:pdf-engine};
+\node[core, right=0.1cm of pdf, minimum width=1.9cm] (media) {core:media};
+\node[core, right=0.1cm of media, minimum width=2.3cm] (design) {core:design-system};
+\foreach \n in {lib,view,tts,search,doc,ocr,ann,bm,set} \draw[arr, gray!55] (\n.south) -- (\n.south |- common.north);
+\foreach \n in {db,ds,fs,pdf,media,design} \draw[arr, gray!55] (\n.north) -- (\n.north |- common.south);
+\end{tikzpicture}%
+}
+\caption{Module map. Feature modules depend on core contracts and infrastructure, never on each other's internals. \code{app} depends on all modules to compose the graph.}
+\end{figure}
+
+\paragraph{Why a single process and single activity.}
+PDF rendering is CPU and memory intensive but Android's \code{PdfRenderer} and PDFium handles are not safely shareable across processes; OCR and TTS are platform-bound to the app process. A single process keeps a single tile cache, a single TTS engine instance and a single database connection pool. The UI is a single Activity with Navigation Compose destinations, while long-running audio playback lives in a Media3 \code{MediaSessionService} in the same process.
+
+%======================================================================
+\section{Module responsibilities and dependency relationships}
+%======================================================================
+
+\begin{longtable}{L{3.3cm}L{11.6cm}}
+\toprule
+\textbf{Module} & \textbf{Responsibilities and key types} \\
+\midrule
+\endhead
+\code{core:common} & Pure JVM. Domain models (\code{Document}, \code{TextBlock}, \code{DocumentSection}, \code{SpeechChunk}, \code{Bookmark}, \code{Annotation}, \code{PageRect}, \code{SpeechLanguage}, \code{Priority}), repository interfaces (\code{DocumentRepository}, \code{ReadingProgressRepository}, \code{SearchRepository}, \code{AnnotationRepository}, \code{BookmarkRepository}, \code{TtsProgressRepository}), service ports (\code{DocumentTextProvider}, \code{OcrProvider}, \code{ProcessingCoordinator}, \code{PreferencesRepository}), text normalisation, and the priority coordinator implementation. Depends only on Kotlin coroutines and stdlib. \\
+\code{core:database} & Room database (versioned, exported schema, explicit migrations), entities and DAOs for all tables, SQLite FTS5 virtual table with triggers and LIKE fallback, repository implementations, mapping between entities and domain models, Hilt module. \\
+\code{core:datastore} & Preferences DataStore: theme mode, reader presentation, default viewer mode, default sort, TTS speed, preferred TTS backend, English variant, auto-continue, engine preference. Exposes \code{Flow<UserPreferences>} and suspending setters. \\
+\code{core:filesystem} & SAF integration: persisting tree permissions, recursive folder browsing with \code{DocumentFile}, PDF identification, metadata queries, accessibility checks, optional MediaStore discovery, \code{PdfFileProvider} (file descriptors and cache materialisation), \code{ThumbnailStore} and temporary work/audio caches with size caps and cleanup. \\
+\code{core:pdf-engine} & \code{PdfEngine} interface; \code{PdfiumEngine}; \code{PlatformPdfRendererEngine}; \code{PdfBoxTextExtractor}; \code{RoutingPdfEngine} (availability-based selection and fallback); \code{PdfSessionManager} (open-handle cache); tile specification and grid mathematics; \code{TileRenderController} with single-flight rendering and cancellation; \code{PdfTileCache} (tiered LRU, memory-pressure callbacks). \\
+\code{core:media} & Media3 \code{MediaSessionService} (\code{PdfPlaybackService}) hosting ExoPlayer and a \code{MediaSession}, audio-focus and wake-mode configuration, and a \code{PlaybackConnection} abstraction (\code{setPlaylist}, \code{append}, \code{removeBefore}, transport controls, snapshot flow). Used by the buffered TTS backend. \\
+\code{core:design-system} & Material 3 colour schemes (light/dark), typography, reader presentation colour matrices (normal/sepia/night), shared composables (empty state, error banner, progress ring, section headers, document card). No dependency on features. \\
+\code{core:testing} & JVM test fixtures: fake repositories/providers, deterministic PDF text fixtures, small coroutine test helpers. Not shipped in the APK. \\
+\midrule
+\code{feature:library} & Library and folder screens, SAF folder picker entry point, \code{LibraryScanner} (recursive discovery, upsert, missing/revoked detection), \code{OfflineDocumentRepository} implementation, thumbnail generation, filename filtering, sorting, favourites, recents, reading-progress display. \\
+\code{feature:viewer} & Viewer screen and ViewModel: single-page, continuous and two-page modes, pinch/double-tap zoom, fit-width/fit-page, page thumbnails, table of contents, search sheet, text-block tap actions (read from here, highlight, note, bookmark), annotation overlay, TTS highlight overlay and auto-scroll, reading-progress persistence. \\
+\code{feature:tts} & TTS subsystem: chunking and sentence segmentation, language detection, voice discovery/classification/resolution, \code{TtsEngineManager}, buffered synthesis (\code{FileTtsSynthesizer}) and streaming (\code{StreamingTtsBackend}) engines, \code{TtsController} state machine, bounded producer--consumer pipeline, progress persistence, sleep timer, full player UI and mini-player, streaming foreground service. \\
+\code{feature:document-structure} & Page text extraction orchestration with persistence, reading-order resolution, header/footer/footnote/list/paragraph/heading heuristics, numbering patterns (English and Portuguese), PDF-outline merging, section hierarchy construction, search-entry emission, \code{DocumentTextProvider} implementation. \\
+\code{feature:ocr} & ML Kit client wrapper, OCR-required detection, page rasterisation for recognition, normalisation of ML Kit blocks/lines/elements into \code{TextBlock}s with normalised bounding boxes and confidence, persistence and status, \code{OcrProvider} implementation. \\
+\code{feature:search} & Global and in-document search ViewModels and screens, query builder (case/diacritic-insensitive tokens, phrase mode, prefix matching), result ranking post-processing, snippet parsing with highlight spans, search history UI, navigation to matching page. \\
+\code{feature:annotations} & Highlight and note creation/editing/deletion UI, normalised rectangle serialisation, page overlay rendering helpers, annotation list sheet. \\
+\code{feature:bookmarks} & Bookmarks tab, page/passage/TTS-passage bookmark creation, listing grouped by document, resume-audio-from-bookmark action, bookmark editing. \\
+\code{feature:settings} & Settings screen: theme, reader presentation, default viewer mode, sort order, engine selection, TTS language/voice selection with availability state and system-settings deep link, speed, backend selection, cache management, diagnostics. \\
+\bottomrule
+\caption{Module responsibilities.}
+\end{longtable}
+
+\paragraph{Dependency rules.}
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+  \item Feature $\rightarrow$ \code{core:common} (contracts), plus the infrastructure modules it genuinely needs (viewer $\rightarrow$ \code{core:pdf-engine}, \code{core:design-system}; tts $\rightarrow$ \code{core:media}; library $\rightarrow$ \code{core:filesystem}; etc.).
+  \item No feature $\rightarrow$ feature dependency. Cross-feature capabilities are expressed as \code{core:common} ports: \code{DocumentTextProvider} (implemented by document-structure, consumed by tts, search, viewer), \code{OcrProvider} (implemented by ocr, consumed by document-structure, workers), \code{SearchRepository} (implemented by database, consumed by search, document-structure), \code{ImageCache/ThumbnailStore} (implemented by filesystem, consumed by library and viewer).
+  \item \code{app} $\rightarrow$ all modules. Its Hilt modules bind ports to implementations; its workers call ports only.
+  \item Infrastructure modules may depend on \code{core:common} and on other infrastructure modules only when there is no cycle (filesystem does not depend on pdf-engine; pdf-engine depends on common and declares the \code{PdfFileProvider} port implemented by filesystem).
+\end{itemize}
+
+%======================================================================
+\section{Document library and file-system architecture}
+%======================================================================
+
+\subsection{Storage Access Framework}
+The library is built exclusively on the Storage Access Framework. The user grants access to one or more directory trees through \code{ActivityResultContracts.OpenDocumentTree} (\code{ACTION\_OPEN\_DOCUMENT\_TREE}). For each selected tree the application calls \code{ContentResolver.takePersistableUriPermission(uri, FLAG\_GRANT\_READ\_URI\_PERMISSION)} and stores the tree URI, display name, and timestamps in the \code{folder\_grants} table. No broad storage permission is requested and the application never scans storage it has not been granted.
+
+Folder contents are enumerated with \code{DocumentFile.fromTreeUri(context, treeUri)}. Traversal is breadth-first over a work queue (no deep recursion, so a pathological directory tree cannot overflow the stack), yields cancellation checks between directories, limits individual listing work, and classifies a file as PDF when its MIME type is \code{application/pdf} or its name ends with \code{.pdf} (case-insensitive). Each discovered document is keyed by a stable identifier derived from its URI (SHA-256 of the document URI), so rescans update rows instead of duplicating them. Discovered metadata: display name, relative path within the root, size, last-modified time, parent folder id.
+
+\subsection{Root grants, recursion and permission loss}
+The library home lists every authorised root, the synthetic ``Device PDFs'' source backed by a \code{MediaStore.Files} query for \code{application/pdf} (best effort, guarded against \code{SecurityException}), and recent and favourite documents. Opening a root or a subfolder pushes a folder destination that displays breadcrumbs, subfolders and PDFs. Rescans are incremental: documents previously seen under a grant but no longer present are marked inaccessible; a grant whose persisted permission has disappeared (\code{persistedUriPermissions} no longer contains its URI) or whose tree cannot be opened marks all its documents inaccessible. Inaccessible documents remain visible with an explicit badge and actions to retry or remove them; opening one produces an error state instead of a crash. Documents are never copied into application storage merely to be listed or read: rendering engines consume a \code{ParcelFileDescriptor} obtained from \code{ContentResolver.openFileDescriptor}. A bounded cache copy of the bytes is created only when the PDFBox text engine needs a seekable \code{File} and the provider is not a local file; that cache is cleaned independently (Section~\ref{sec:cache}).
+
+\subsection{Library model and repository}
+\code{OfflineDocumentRepository} (in \code{feature:library}) implements \code{DocumentRepository}. It combines Room DAOs with filesystem metadata checks. Thumbnails are generated lazily by rendering page~0 at thumbnail width through \code{PdfEngine} and storing a JPEG in the thumbnail cache; generation is scheduled with \code{ThumbnailWorker} (priority P5) and triggered on demand when a visible card lacks one. Reading progress is stored separately in \code{reading\_progress} and joined in the ViewModel. Favourites are a boolean column; recents are ordered by \code{lastOpenedAt}.
+
+%======================================================================
+\section{PDF rendering architecture}
+%======================================================================
+
+\subsection{Engine abstraction}
+All PDF access goes through the \code{PdfEngine} interface in \code{core:pdf-engine}:
+\begin{lstlisting}[language=Kotlin]
+interface PdfEngine {
+    val type: PdfEngineType
+    suspend fun open(documentId: String, uri: String): PdfHandle
+    fun pageCount(handle: PdfHandle): Int
+    suspend fun pageInfo(handle: PdfHandle, pageIndex: Int): PdfPageInfo
+    suspend fun renderPage(handle: PdfHandle, request: PdfRenderRequest): Bitmap
+    suspend fun extractPageText(handle: PdfHandle, pageIndex: Int): ExtractedPageText
+    suspend fun outline(handle: PdfHandle): List<TocEntry>
+    fun metadata(handle: PdfHandle): PdfMetadata
+    suspend fun close(handle: PdfHandle)
+}
+data class PdfRenderRequest(
+    val pageIndex: Int,
+    val region: PageRect,       // normalised 0..1 page coordinates
+    val targetWidth: Int,
+    val targetHeight: Int,
+    val renderAnnotations: Boolean = false
+)
+\end{lstlisting}
+The viewer, document-structure and library modules know nothing about PDFium, \code{PdfRenderer} or PDFBox. \code{PdfSessionManager} keeps a small reference-counted cache of open handles (at most two documents) so that tile rendering, text extraction and TTS share one native document instance per file. Engines are thread-confined: a per-document mutex serialises access to non-thread-safe native objects, and calls are dispatched on dedicated limited-parallelism dispatchers (rendering: 2 threads; text extraction: 1 thread).
+
+\subsection{PDFium versus Android \code{PdfRenderer}}
+Two rendering backends are implemented, and their comparison is documented as required.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabularx}{\textwidth}{L{3.1cm}XX}
+\toprule
+\textbf{Aspect} & \textbf{PDFium (\code{mhiew:pdfium-android} 1.9.2)} & \textbf{Android \code{PdfRenderer}}\\
+\midrule
+Dependency & Third-party AAR, $\approx$13\,MB of native libraries for four ABIs. & Platform API (API 21+), no APK size cost.\\
+Rendering & Full PDFium feature set (fonts, shading, transparency, annotations via flag). Direct partial-region rendering: page is transformed into the tile bitmap with negative origin. & Android's PDFium-derived renderer. Region rendering is expressed with a \code{Matrix} and a destination clip; annotations are not rendered in \code{FOR\_DISPLAY} mode.\\
+Page metadata & Page sizes in points, document metadata, PDF outline, links. & Page count, page size in points, rotation; no metadata, outline or links.\\
+Text extraction & Not exposed by this binding. & Not available.\\
+Concurrency & Global native lock plus per-document serialisation. & Strictly one open page at a time; not thread-safe.\\
+Robustness & Native crash risk on malformed files cannot be caught by the JVM; guarded by trying PDFium first and falling back to \code{PdfRenderer} when loading fails. & In-process platform code, consistent behaviour across devices.\\
+Password handling & \code{PdfPasswordException} on open. & \code{SecurityException} on open.\\
+\bottomrule
+\end{tabularx}
+\caption{Rendering engines compared.}
+\end{table}
+
+\paragraph{Decision.}
+The rendering backend is PDFium when its native library loads and can open the document, with automatic fallback to \code{PdfRenderer}; the preference is stored so users can force the platform engine. Text extraction for both is provided by \code{PdfBoxTextExtractor}, which opens a \code{PDDocument} from a seekable file (the original file when the URI is a local file, otherwise a validated, bounded cache copy) and subclasses \code{PDFTextStripper} to capture every line together with font size, font name, bold/italic hints and bounding boxes normalised to the displayed page. Outlines come from PDFium's table of contents when present and from PDFBox's document outline otherwise. Using PDFBox only for text keeps rendering fast while giving structure analysis the coordinates and font data it needs.
+
+\subsection{Rasterisation and GPU presentation are distinct}
+Rasterisation is performed on background threads: an engine call produces an immutable ARGB\_8888 \code{Bitmap} for a page region. Presentation is performed by Compose on the hardware-accelerated render thread: tiles are drawn as textures, zoom is a GPU transform (\code{graphicsLayer}), scrolling is a RenderThread translation, and colour presentation (sepia, night) is a colour matrix applied at draw time. The UI thread never touches a PDF handle, and the render thread never rasterises. Vulkan is deliberately not introduced: Android's HWUI already composites bitmaps through the platform GPU pipeline, and no benchmark on target hardware has shown a meaningful advantage that would justify a custom renderer.
+
+\subsection{Tile model and resolution-aware selection}
+A page is rendered as tiles. A resolution level is a bucket of full-page pixel widths (512, 768, 1024, 1536, 2048, 3072). For a level and page aspect ratio the grid is computed so that each tile is at most 512\,px in either dimension: \code{cols = ceil(fullW / 512)}, \code{rows = ceil(fullH / 512)}. A tile is identified by:
+\begin{lstlisting}[language=Kotlin]
+data class TileKey(val documentId: String, val pageIndex: Int,
+                   val level: TileLevel, val col: Int, val row: Int)
+\end{lstlisting}
+plus derived fields: normalised page region, target pixel size, rendering state and cache priority. Given the displayed page width in pixels, the viewer selects the smallest level whose full width is at least the displayed width, so zooming to 3$\times$ selects a higher-resolution level instead of stretching a low-resolution bitmap. A tile request is a \code{PdfRenderRequest} whose region is the tile rectangle and whose target size is the tile size at the chosen level.
+
+\subsection{Visible-first asynchronous rendering, cancellation and prefetch}
+The viewer reports which fraction of each page is visible (vertical visibility from the \code{LazyColumn}/\code{Pager} layout info, horizontal visibility from the horizontal scroll state when zoomed). For a visible page, tiles intersecting the visible rectangle (plus a one-tile margin) are requested in order of distance from the viewport centre at priority P0. Tiles that leave the visible window have their coroutines cancelled; a queued request that has not started is dropped, and a request cancelled during rasterisation discards its bitmap. Adjacent pages are prefetched at a lower level at P3 so that scrolling reveals content quickly. Requests are single-flight: concurrent requests for the same key join the running job. The engine never renders all pages at once; at most a small bounded number of renders run concurrently, enforced by the P0/P3 scheduling and a render semaphore of two permits.
+
+\subsection{Cache architecture}\label{sec:cache}
+The cache is split into three tiers plus persistent thumbnail files:
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+  \item \textbf{L1 --- visible tiles} (in memory, LRU, default cap 40\% of tile budget).
+  \item \textbf{L2 --- adjacent/prefetched page tiles} (in memory, LRU, default cap 60\% of tile budget; entries promoted to L1 on hit).
+  \item \textbf{L3 --- page previews and thumbnails} (in memory LRU for low-resolution page previews, default cap 8\,MB; persistent JPEG thumbnails on disk in \code{cacheDir/thumbnails}).
+\end{itemize}
+The total in-memory budget is derived from the JVM heap limit (\code{ActivityManager.getMemoryClass()}), capped at 64\,MB and floored at 16\,MB, so the application never allocates an unbounded number of bitmaps. Every entry accounts for \code{Bitmap.allocationByteCount}. The cache registers a \code{ComponentCallbacks2} listener: \code{TRIM\_MEMORY\_RUNNING\_MODERATE} trims L2 to half, \code{TRIM\_MEMORY\_RUNNING\_LOW} and \code{UI\_HIDDEN} clear L2 and L3, and \code{TRIM\_MEMORY\_RUNNING\_CRITICAL} clears all tiers. Evicted bitmaps are not explicitly recycled while Compose may still hold a reference (recycling a displayed bitmap crashes); from API~26 pixel data lives on the native heap and is reclaimed by the collector. Only bitmaps that were rendered for a cancelled request and never published are recycled immediately.
+
+\paragraph{Persistent caches.} Thumbnails, materialised PDF work copies and synthesised TTS WAV files are separate directories under \code{cacheDir}. Each has a size cap and LRU cleanup performed by a periodic \code{CacheCleanupWorker} and at application start. Cache cleanup never touches Room tables that hold user data (annotations, bookmarks, progress). Deleting a thumbnail or a WAV file is always safe because it only causes regeneration.
+
+%======================================================================
+\section{Document text extraction and structure recognition}
+%======================================================================
+
+\subsection{Extraction}
+\code{PdfBoxTextExtractor} returns, for each page, the displayed page size in points and an ordered list of \code{ExtractedTextLine}s: text, normalised bounding box, mean font size, dominant font name, bold and italic hints. A page is considered to have a usable text layer when it yields at least a small threshold of alphanumeric characters (25 in the initial configuration); pages below the threshold are flagged \code{needsOcr}. Extracted pages are persisted as \code{TextBlock} entities together with their page metadata so that later structure analysis, search and TTS never repeat the extraction until the document version changes.
+
+\subsection{Reading order and block detection}
+The analyser in \code{feature:document-structure} is a pure Kotlin component with no Android dependencies, so all heuristics are unit-testable. Its pipeline:
+\begin{enumerate}[leftmargin=1.4em,itemsep=2pt]
+  \item \textbf{Header/footer and footnote classification.} Lines in the top or bottom 7\% of the page are provisional headers/footers; a line repeated on at least three pages (normalised, digits ignored) or matching a page-number pattern is confirmed as header/footer. Lines in the bottom 12\% with a font size at most 85\% of the body size, or beginning with a footnote marker, become footnotes.
+  \item \textbf{Multi-column reading order.} Lines narrower than 55\% of the page that cluster into two or more horizontal bands separated by a consistent gutter are read column by column; otherwise lines are read top to bottom, left to right. Tables are recognised as rows of three or more runs separated by wide horizontal gaps, and emitted as \code{TABLE} blocks.
+  \item \textbf{Paragraph construction.} Consecutive lines in the same column merge into a paragraph when the vertical gap is within 0.6 line heights, the font size is stable, and neither line is a heading, list item or table row; end-of-line hyphenation is joined. A new paragraph starts on indentation, a larger vertical gap, a font change, or when the previous line is short and ends with sentence punctuation.
+  \item \textbf{Lists.} Bullets and enumerators (\code{--}, \code{$\bullet$}, \code{1.}, \code{a)}, \code{(i)}) produce \code{LIST\_ITEM} blocks in reading order; continuation lines are attached to the item.
+  \item \textbf{Headings and sections.} No single signal is trusted. A line (or short fused group of up to three lines) is a heading candidate when it combines several of: font size larger than the document body size (weighted mode of font sizes over a sample of pages), bold face, short length, isolation by vertical whitespace, centring, and a numbering or keyword pattern. Patterns cover English and Portuguese forms such as \emph{Chapter 1}, \emph{Chapter 1.2}, \emph{Section 2.3}, \emph{Capítulo 1}, \emph{Secção 2.1} and bare decimal numbering (\code{2.3.1 Title}). The level is derived from the numbering depth when present, otherwise from font-size/bold rank; headings matching ``Chapter/Capítulo/Part/Parte'' are promoted to level~1. The document title is the largest-font block on the first pages outside headers.
+  \item \textbf{Outline merge.} The PDF's embedded table of contents (PDFium or PDFBox outline) is extracted with page indices. Outline entries are matched against heading candidates on the same page by normalised title similarity (prefix or token overlap); matched entries fix the level, unmatched entries synthesise heading blocks. This anchors heuristic levels to the publisher's own hierarchy when one exists.
+  \item \textbf{Section hierarchy.} Heading sections are stacked by level to determine parent/child relations; \code{endPage} of a section is the page before the next section of equal or higher level (or the last page). Blocks are assigned to the section whose page range contains them; a heading belongs to the section it opens.
+\end{enumerate}
+
+\subsection{Semantic model}
+\begin{lstlisting}[language=Kotlin]
+data class DocumentSection(val id: String, val documentId: String, val title: String,
+    val level: Int, val startPage: Int, val endPage: Int, val parentId: String?,
+    val orderIndex: Int, val source: SectionSource)
+data class TextBlock(val id: String, val documentId: String, val pageIndex: Int,
+    val orderIndex: Int, val text: String, val type: BlockType, val bounds: PageRect,
+    val sectionId: String?, val fontSize: Float?, val fontName: String?,
+    val isOcr: Boolean, val language: String?)
+enum class BlockType { TITLE, HEADING, PARAGRAPH, LIST_ITEM, TABLE, FOOTNOTE, HEADER, FOOTER, UNKNOWN }
+\end{lstlisting}
+Identifiers are deterministic: blocks are \code{documentId:p\{page\}:b\{n\}}, sections are \code{documentId:s\{n\}}. Determinism lets annotations, bookmarks and TTS positions survive re-indexing of the same document version.
+
+\subsection{Streaming analysis and large documents}
+Structure building runs in a single pass over pages in page order. Body-font statistics are estimated from a stratified sample of up to sixteen pages. For each page the analyser computes local blocks, writes them (and their search entries) to Room, and retains in memory only lightweight heading candidates, edge-line frequency counters and the outline. After the pass, confirmed headers/footers are updated in the database, sections are built from candidates and outline, persisted, and blocks receive their \code{sectionId}. Memory therefore depends on the number of headings, not on the number of pages. A structure pass can be interrupted and resumed because completed pages are already persisted; progress is reported per page.
+
+%======================================================================
+\section{OCR pipeline}
+%======================================================================
+
+OCR uses ML Kit Text Recognition v2 with the bundled Latin model (Portuguese and English). The model is part of the APK, so recognition works with no network access.
+
+\paragraph{Detection.} A page requires OCR when its extractable text layer contains fewer than 25 alphanumeric characters. The detection result is stored in \code{pages.ocrState} with values \code{NOT\_NEEDED}, \code{REQUIRED}, \code{DONE}, \code{FAILED}.
+
+\paragraph{Pipeline.}
+\begin{enumerate}[leftmargin=1.4em,itemsep=2pt]
+  \item The caller (document-structure during page-text loading, an index worker, or the OCR worker) calls \code{OcrProvider.recognizePage(documentId, pageIndex, priority)}.
+  \item If \code{ocrState = DONE} for the current document version, cached blocks are returned from Room without touching the recogniser.
+  \item Otherwise the OCR lane of the coordinator (single permit) renders the page through \code{PdfEngine.renderPage} at a width targeting 1600\,px on the long edge (clamped to a memory-safe maximum), on the background rendering dispatcher. The bitmap is read-only input.
+  \item ML Kit processes \code{InputImage.fromBitmap}; the call is bridged to a cancellable coroutine. Results are mapped: every ML Kit text block becomes one or more \code{TextBlock}s of type \code{PARAGRAPH} with \code{isOcr = true}; bounding boxes are normalised by the bitmap width and height and chained through the page render mapping, so they share the coordinate space of native text blocks. Per-line and per-element boxes and recognition confidence (where ML Kit supplies it) are retained in the OCR result and used for paragraph splitting and average-confidence reporting.
+  \item Blocks and their search entries are persisted transactionally with \code{ocrState = DONE} and \code{ocrConfidence}. Recognised text is therefore immediately available to structure analysis, search indexing and TTS.
+  \item Cancellation is cooperative: leaving the page or stopping the job cancels the ML Kit task and recycles the temporary bitmap. Failures mark the page \code{FAILED} with a message; the original PDF is untouched and the UI surfaces ``Text extraction unavailable for this page''. A retry re-enqueues the page.
+\end{enumerate}
+
+\paragraph{Scheduling.} OCR never blocks viewing. Priorities follow the coordinator: the currently visible page is processed first (P0/P1 through its page-text request), the page needed by the active TTS chunk next (P1), pages required by search (P2), then remaining pages in the background through \code{OcrWorker} (P2/P4). Background OCR stops when the document version changes and restarts with the new version.
+
+%======================================================================
+\section{Incremental Text-to-Speech architecture}
+%======================================================================
+
+\subsection{Overview}
+TTS is an independent subsystem that can begin speaking a very large document after extracting and synthesising only its first chunks. The pipeline is:
+\begin{center}
+\begin{tikzpicture}[font=\small, node distance=0.38cm,
+  st/.style={draw, rounded corners=2pt, fill=teal!8, minimum height=0.8cm, align=center, inner sep=3pt},
+  ar/.style={-{Latex[length=2mm]}, draw=gray!70!black}]
+\node[st] (a) {Document\\text provider};
+\node[st, right=of a] (b) {Language\\detector};
+\node[st, right=of b] (c) {Structure \&\\chunker};
+\node[st, right=of c] (d) {Chunk queue\\(bounded)};
+\node[st, right=of d] (e) {Voice resolver\\+ synthesis};
+\node[st, right=of e] (f) {Audio buffer\\(bounded)};
+\node[st, right=of f] (g) {Media3\\playback};
+\foreach \x/\y in {a/b,b/c,c/d,d/e,e/f,f/g} \draw[ar] (\x) -- (\y);
+\end{tikzpicture}
+\end{center}
+Every stage runs as a coroutine, and stage boundaries are bounded channels or flows: a \code{Channel} of capacity \code{chunkWindow + 2} between chunking and synthesis, and a \code{Channel} of capacity \code{preparedWindow} (default 3) between synthesis and playback. When the audio buffer is full the synthesiser suspends; when it suspends, chunk production suspends; no stage can run unboundedly ahead of the ear.
+
+\subsection{Text production}
+\code{IncrementalChunkProducer} is a cold flow of \code{SpeechChunk}s starting at a deterministic anchor (\code{pageIndex}, optional \code{blockId}, optional \code{startOffset}). It loads pages one at a time through \code{DocumentTextProvider.ensurePageText(documentId, page, priority)}: the current page is requested at P1, the next page at P2. It skips header/footer blocks, keeps the reading order produced by the structure analyser, and never touches the whole document. The anchor selects the first chunk whose text position is at or after the requested position; chunking is deterministic so the same anchor always reproduces the same boundaries.
+
+\subsection{Chunking}
+Paragraphs (text blocks of type PARAGRAPH) are the primary units; sentences are the secondary units. Rules:
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+  \item headings and titles are always separate chunks and carry \code{ChunkKind.HEADING};
+  \item a paragraph longer than \code{maxChunkChars} (400) is split at sentence boundaries into chunks of up to that size; a single sentence longer than the limit is split at word boundaries;
+  \item consecutive short paragraphs (less than 80 characters in total, same section and same language) are grouped up to \code{targetChars} (300) to avoid TTS engine overhead and unnatural pauses, while keeping one \code{SourceSpan} per original paragraph;
+  \item list items are kept in order; each item is a chunk, and consecutive short items may be grouped;
+  \item sentence segmentation handles common abbreviations in English and Portuguese (\emph{Mr.}, \emph{Dr.}, \emph{p.~ex.}, \emph{e.g.}, \emph{i.e.}, \emph{art.}) and decimal numbers.
+\end{itemize}
+
+\paragraph{Speech text and offset mapping.} \code{speechText} is derived from the original block text only by collapsing whitespace runs (including line breaks produced by PDF wrapping) into single spaces and dropping control characters. No words are rewritten, so the mapping is lossless and cheap: every character of \code{speechText} stores the index of the original character it came from. A chunk stores an ordered list of \code{SourceSpan}s (block id, page index, start/end offsets in the block, normalised bounds, sentence index) and a list of \code{SentenceSpan}s with ranges in both \code{displayText} and \code{speechText}. Speech-engine range callbacks are converted to source positions by composing these mappings; OCR text passes through the same path because it is stored as ordinary \code{TextBlock}s with normalised bounds.
+
+\subsection{Language detection and voice policy}
+Language is detected per section. \code{SectionLanguageResolver} collects up to 2000 characters from the beginning of a section's blocks (at most eight blocks), runs a lightweight statistical detector based on function words and characteristic characters for Portuguese versus English, and caches the result per section; when a section is too short or ambiguous, detection falls back to the individual block and then to the document's majority language. A mixed-language document therefore switches voices at section or paragraph granularity. The detector never emits a Brazilian Portuguese variant: the only Portuguese output is \code{pt-PT}.
+
+\paragraph{Voice discovery.} \code{TtsEngineManager} binds to Android \code{TextToSpeech}, waits for \code{onInit}, and obtains \code{voices}. Each \code{TtsVoiceInfo} records engine voice name, locale, \code{isNetworkConnectionRequired}, quality, latency and a conservatively inferred gender. Android's \code{Voice} API does not expose gender, so classification uses explicit tokens in voice names only; when the signal is absent the voice is labelled \code{UNKNOWN} and the user can still select it manually.
+
+\paragraph{Voice resolution.} \code{VoiceResolver} is a pure function over voice lists and preferences, unit-tested for the substitution rules. For \code{pt-PT} it accepts only voices whose language is \code{pt} and whose region is \code{PT}; \code{pt-BR} voices are excluded. For English it accepts \code{en-US} or \code{en-GB} according to the selected variant. Network-dependent voices are listed as requiring network but are not chosen automatically in an offline-first configuration. If the user selected a specific voice it is used when still present and matching; otherwise the resolver picks the best local voice of the requested gender (by quality), or the best local voice of the language when gender is unknown. If no acceptable voice exists the result is \code{Unavailable}: playback does not start, the UI explains which language/voice is missing and offers to open the system TTS settings or install voice data (\code{ACTION\_TTS\_SETTINGS}, \code{ACTION\_INSTALL\_TTS\_DATA}, guarded against missing activities). A voice from another language or region is never substituted silently.
+
+\subsection{Synthesis backends}
+Two backends implement the same internal contract (\code{SpeechPlaybackEngine}) so that they can be compared:
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+  \item \textbf{Backend B --- buffered synthesis with Media3} (default). The TTS engine's current voice is set with \code{setVoice} after validating language availability; \code{synthesizeToFile} writes a WAV file into a per-session directory under \code{cacheDir/tts-audio}; completion is delivered through \code{UtteranceProgressListener.onDone/onError} keyed by utterance id, and the returned status code is checked. The WAV header is validated. Files are emitted to the bounded audio buffer and queued in ExoPlayer with stable media ids (\code{chunk.id}). Playback starts as soon as the first file is ready. While a chunk plays, later chunks are extracted, chunked and synthesised into the buffer. Played files are deleted and their playlist entries removed. If the engine rejects file synthesis or writes invalid audio, the controller reports it and can fall back to the streaming backend.
+  \item \textbf{Backend A --- streaming TTS} (selectable for evaluation). Chunks are spoken directly with \code{TextToSpeech.speak} using \code{QUEUE\_ADD} and utterance ids, with at most one utterance queued ahead so backpressure is preserved. \code{UtteranceProgressListener} delivers \code{onStart}, \code{onDone}, \code{onError} and, when the engine supports it, \code{onRangeStart} with exact character ranges. The TTS engine has no pause, so pause stops the engine and resume restarts the current chunk. Background playback is provided by a dedicated foreground service of type \code{mediaPlayback} with a notification offering play/pause/stop/previous/next; this backend does not use a media player, so MediaSession transport is provided by the default Media3 backend only.
+\end{itemize}
+The engine choice is persisted in DataStore and can be changed in settings. The default is Backend~B because Media3 gives gapless queued playback, audio focus, wake mode, MediaSession and a foreground notification from one well-tested stack.
+
+\subsection{Producer--consumer execution and backpressure}
+For Backend~B, \code{TtsController} starts a session as three cooperating coroutines:
+\begin{enumerate}[leftmargin=1.4em,itemsep=2pt]
+  \item \textbf{Chunk producer} (text extraction and chunking) sends into the chunk channel (P1 for the page of the active position, P2 for upcoming pages).
+  \item \textbf{TTS producer} (voice resolution and synthesis) receives chunks in order, resolves language/voice, synthesises at P1 for the next needed chunk and P2 further ahead, validates the output, and sends \code{PreparedChunk}s into the audio-buffer channel. It suspends when the buffer is full, which blocks the chunk producer in turn.
+  \item \textbf{Audio consumer / feeder} receives prepared chunks, appends them to the Media3 playlist, starts playback when the first is ready, removes played entries and deletes their temporary files, and triggers more work as the playlist drains.
+\end{enumerate}
+Priority changes dynamically through the coordinator: when playback starts, the coordinator's activity becomes \code{TTS\_PLAYBACK}, which raises the effective priority of TTS-lane work and lowers indexing and thumbnail tasks. Jump operations (previous/next chunk, paragraph, section, bookmark, tap on a block, resume from saved position) cancel the session job, stop synthesis, delete that session's temporary audio, reset the playlist and start a new session from the new anchor. Chunk-level and paragraph-level navigation use the chunk index and the block identifiers stored on each chunk; no document-wide precomputation is needed.
+
+\subsection{Playback controls, persistence and background playback}
+\code{TtsController} exposes one \code{StateFlow<TtsPlaybackState>} consumed by the viewer mini-player, the Audio tab and the full player. Controls: play, pause, resume, stop, previous/next chunk, previous/next paragraph, previous/next section, seek $\pm$10\,s (translated across chunk boundaries by re-anchoring), speed (0.5--2.5$\times$, applied with ExoPlayer \code{setPlaybackSpeed} or \code{setSpeechRate}), sleep timer (pauses playback after N minutes), automatic continuation (next chunks and pages seamlessly; when a document finishes and auto-continue is enabled, the next recently read document starts at its saved position). The exact reading position (chunk ordinal/anchor, block id, page, character offset, sentence index) is written to \code{tts\_progress} when each chunk starts and on pause/stop, and is the resume point on next launch.
+
+Background playback uses a Media3 \code{MediaSessionService} (\code{PdfPlaybackService}) with ExoPlayer configured with speech audio attributes (audio focus handled by ExoPlayer, transient loss pauses and resumes), local wake mode so playback continues with the screen off, and a \code{MediaSession} whose player supplies the media notification with play/pause/seek and metadata. The service enters the foreground automatically while playing. \code{POST\_NOTIFICATIONS} is requested for Android 13+. WorkManager is not used for active playback.
+
+%======================================================================
+\section{Text and audio synchronisation}
+%======================================================================
+
+The synchronisation state is \code{SpokenRange(documentId, chunkId, pageIndex, blockId, displayStart, displayEnd, sentenceIndex, bounds, precise)}. In the streaming backend, \code{onRangeStart(start, end)} gives exact offsets in \code{speechText}; the character map converts them to \code{displayText} offsets, which select the overlapping \code{SentenceSpan}s and their \code{SourceSpan}s, yielding the block id, normalised bounding box and page. In the buffered backend, precise range callbacks are generally unavailable for file synthesis, so the coordinator estimates the active sentence from the ExoPlayer position: sentence boundaries are pre-computed and the position is mapped proportionally by cumulative sentence character length to the audio position; this is marked \code{precise = false} and the sentence estimate is clamped to the current chunk. If even duration is unknown, the whole chunk is highlighted (chunk-level fallback). The engine never assumes word-level support.
+
+The viewer collects the synchronisation state. When the active chunk belongs to the open document: the page containing the active bounds shows a translucent highlight overlay over the sentence bounds when precise/estimated bounds exist, otherwise over the block bounds; when the page changes and ``follow playback'' is enabled, the list scrolls to that page and the block into view. Manual scrolling disables follow mode and shows a ``follow'' chip to re-enable it, so automatic scrolling never fights the user. Tapping a block in the viewer opens actions including ``Read from here'', which calls \code{TtsController.play(documentId, anchor(blockId))}. Resuming from the saved reading position or from a passage bookmark reconstructs the same anchor type.
+
+%======================================================================
+\section{Database design}
+%======================================================================
+
+Room owns structured persistent data. The schema is exported to \code{schemas/} and every version step is an explicit, tested \code{Migration}. Table and column names are stable and indexed for the queries the features actually run.
+
+\begin{longtable}{L{3.4cm}L{11.5cm}}
+\toprule
+\textbf{Entity / table} & \textbf{Columns and indexes} \\
+\midrule
+\endhead
+\code{DocumentEntity} / \code{documents} & id (PK, hash of URI), uri (unique), displayName, sizeBytes, lastModified, folderId (index, nullable), relativePath, title, author, pageCount, thumbnailPath, isFavorite, addedAt, lastOpenedAt, contentFingerprint, indexingState, accessible, textLayerAvailable, structureAt, lastIndexedAt. Index on lastOpenedAt, folderId. \\
+\code{FolderGrantEntity} / \code{folder\_grants} & id (PK auto), treeUri (unique), displayName, addedAt, lastVerifiedAt, accessible. \\
+\code{PageEntity} / \code{pages} & composite PK (documentId, pageIndex), widthPoints, heightPoints, rotation, hasTextLayer, textExtractedAt, ocrState, ocrConfidence, ocrAt, charCount. FK documents cascade. \\
+\code{TextBlockEntity} / \code{text\_blocks} & id (PK), documentId, pageIndex, orderIndex, text, type, left/top/right/bottom, sectionId, fontSize, fontName, isOcr, language. Index (documentId, pageIndex, orderIndex). \\
+\code{DocumentSectionEntity} / \code{document\_sections} & id (PK), documentId (index), title, level, startPage, endPage, parentId, orderIndex, source. \\
+\code{SearchEntryEntity} / \code{search\_entries} & id (PK autoincrement), documentId (index), pageIndex, sectionId, blockId, originalText, searchableText, orderIndex. Content table of the FTS5 index. \\
+\code{SearchHistoryEntity} / \code{search\_history} & id (PK auto), query (unique), lastUsedAt, useCount. \\
+\code{ReadingProgressEntity} / \code{reading\_progress} & documentId (PK), pageIndex, pageProgress, blockId, updatedAt. FK documents cascade. \\
+\code{BookmarkEntity} / \code{bookmarks} & id (PK), documentId (index), pageIndex, sectionId, blockId, textOffset, kind (PAGE/PASSAGE/TTS\_PASSAGE), label, snippet, createdAt. \\
+\code{AnnotationEntity} / \code{annotations} & id (PK), documentId, pageIndex, type (HIGHLIGHT/NOTE), color, rects (normalised, encoded), text, note, sectionId, blockId, createdAt, updatedAt. Index (documentId, pageIndex). \\
+\code{TtsSettingsEntity} / \code{tts\_settings} & languageTag (PK), voiceName, gender, updatedAt. Stores the resolved voice choice per language so it can be re-validated against device voices. \\
+\code{TtsProgressEntity} / \code{tts\_progress} & documentId (PK), chunkOrdinal, blockId, pageIndex, textOffset, sentenceIndex, snippet, updatedAt. FK documents cascade. \\
+\bottomrule
+\caption{Room tables.}
+\end{longtable}
+
+\paragraph{Relations and deletion.}
+Documents cascade to pages, text blocks, sections, search entries, reading progress, bookmarks, annotations, TTS progress and TTS settings rows (the latter keyed by document where applicable). Folder grants are referenced by documents with \code{SET\_NULL} so removing a grant does not destroy user annotations until the user explicitly removes documents.
+
+\paragraph{DataStore.}
+Lightweight preferences live in Preferences DataStore: theme mode (system/light/dark), reader presentation (normal/sepia/night/auto), default viewer mode, default sort, TTS speed, English variant (en-US/en-GB), preferred voice per language/gender, TTS backend, auto-continue, engine preference and follow-playback default. DataStore holds no user annotations or bookmarks.
+
+\paragraph{Migrations.}
+The initial schema is version~1 and its exported JSON is committed. The first schema change (version~2) adds \code{documents.lastIndexedAt}, \code{pages.ocrConfidence} and the \code{search\_history} table through an explicit \code{MIGRATION\_1\_2}; a Room \code{MigrationTestHelper} instrumented test verifies both the migrated schema and data preservation. Future changes follow the same rule: never destructive fallback.
+
+%======================================================================
+\section{Search indexing}
+%======================================================================
+
+\subsection{FTS5 integration}
+SQLite FTS5 is used through a virtual table created and maintained outside Room's generated schema but inside the same database:
+\begin{lstlisting}[language=SQL]
+CREATE VIRTUAL TABLE IF NOT EXISTS search_fts USING fts5(
+  searchableText, content='search_entries', content_rowid='id',
+  tokenize='unicode61 remove_diacritics 2');
+\end{lstlisting}
+Triggers on \code{search\_entries} (after insert, delete, update) keep the external-content index synchronised. Creation is attempted in the database callback and at the first search; if the device's SQLite build lacks FTS5, the database records that fact and \code{SearchRepository} transparently uses a \code{LIKE}-based query over the normalised \code{searchableText} column with an equivalent interface. The search row keeps both \code{originalText} (for display and snippet) and \code{searchableText} (lower-cased, diacritic-stripped, whitespace-collapsed, produced by a shared normaliser), so the fallback has the same case- and accent-insensitive semantics as the unicode61 tokenizer.
+
+\subsection{Index lifecycle}
+Every persisted text block produces one search entry during page-text persistence (native text or OCR). Indexing is therefore incremental and piggybacks on extraction rather than re-extracting on each search. When a document version changes, its derived rows (blocks, sections, pages, search entries) are deleted in one transaction and re-indexed lazily or by \code{DocumentIndexingWorker}. Recently opened documents are scheduled first.
+
+\subsection{Query construction and ranking}
+The query builder splits the user input into terms, strips FTS syntax characters, quotes each term, appends a prefix wildcard to the final term, and for phrase mode (explicit quotes or the phrase toggle) emits a single quoted phrase. Results are retrieved with \code{bm25(search\_fts)} and \code{snippet(search\_fts, 0, '<b>', '</b>', '…', 16)}. A pure-Kotlin re-ranker then adds boosts for hits in headings/titles, exact phrase containment and document recency, and produces a descending score. Snippets are parsed into text and highlighted spans for Compose rendering. The same repository serves global search (all documents, optionally excluding inaccessible ones) and in-document search (filtered by \code{documentId}). Search history is deduplicated with use counts and timestamps, capped at 20 entries. Tapping a result opens the viewer at the page with the query; the viewer highlights the matching blocks on that page and in-document search returns matching section titles as well.
+
+%======================================================================
+\section{Annotations and bookmarks}
+%======================================================================
+
+\paragraph{Coordinates.} Annotation and block geometry is stored normalised to the displayed page: $x' = x / \text{pageWidth}$, $y' = y / \text{pageHeight}$ in the range $[0,1]$. Rendering multiplies by the currently displayed page size, so positions are independent of zoom, device density and orientation. A highlight holds one or more normalised rectangles (allowing multi-block selections); a note holds a point rectangle plus text.
+
+\paragraph{Annotation types.} Yellow, green, blue and red highlights (type \code{HIGHLIGHT} with a colour enum), text notes (type \code{NOTE}), page bookmarks, passage bookmarks and TTS passage bookmarks (type \code{BOOKMARK} with a kind enum). Original PDFs are never modified. Annotations are overlay data drawn by Compose above the page tiles: highlights use the chosen colour at translucent alpha, notes show a pin and open an editor on tap, and a document-level annotation sheet lists and filters them.
+
+\paragraph{Bookmarks and TTS.} A page bookmark stores the page and optional label. A passage bookmark is created from the viewer's block action bar or the player's ``bookmark passage'' control and stores document, page, section, block, character offset in the block, the TTS reading position (chunk ordinal and sentence index) and a short snippet. Activating such a bookmark in the Bookmarks tab or viewer calls \code{TtsController.play} with the stored anchor, resuming synthesis at the bookmarked passage.
+
+%======================================================================
+\section{Background processing and the document processing coordinator}
+%======================================================================
+
+\subsection{Priority model}
+All expensive work passes through \code{ProcessingCoordinator.run(priority, lane) \{ ... \}}. Lanes have fixed concurrency limits: \code{RENDER} 2, \code{TEXT} 2, \code{OCR} 1, \code{TTS} 1, \code{INDEX} 1, \code{IO} 4. Requests wait in a priority queue ordered by effective priority, then arrival order; the queue is bounded (256 pending requests) and rejects overflow with a typed exception rather than growing without limit. The base priorities are:
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{@{}cl@{}}
+\toprule
+\textbf{Priority} & \textbf{Work} \\
+\midrule
+P0 & Visible PDF page tile rendering \\
+P1 & Current-page text extraction; current TTS chunk synthesis \\
+P2 & Upcoming TTS chunks; OCR of pages needed by playback \\
+P3 & Adjacent-page prefetch rendering \\
+P4 & Full-text indexing of other documents; remaining OCR pages \\
+P5 & Thumbnail generation \\
+\bottomrule
+\end{tabular}
+\caption{Base task priorities.}
+\end{table}
+
+\subsection{Dynamic re-prioritisation}
+The coordinator holds a \code{StateFlow<UserActivity>} set by the UI and TTS controller (\code{VIEWING\_PAGE}, \code{TTS\_PLAYBACK}, \code{SEARCHING}, \code{IDLE}). Effective priority is computed when a lane picks its next waiter, not when the request is enqueued: under \code{TTS\_PLAYBACK}, TTS-lane work and OCR of upcoming pages are raised while indexing and thumbnails are lowered; under \code{VIEWING\_PAGE}, rendering and text extraction of the visible page are favoured; under \code{SEARCHING}, indexing and search-related extraction move up. Because effective priority is evaluated at dequeue time, an activity change immediately reorders already waiting work. Cancellation removes waiters from the queue and interrupts running work cooperatively. The implementation is pure Kotlin and covered by unit tests for ordering, bounds, cancellation and dynamic boosts.
+
+\subsection{WorkManager}
+WorkManager handles deferrable, persistent jobs that must survive process death:
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+  \item \code{ThumbnailWorker} (P5): generate missing thumbnails for library documents, unique work, bounded batches.
+  \item \code{DocumentIndexingWorker} (P4, expedited when triggered by opening a document): structure extraction and search indexing for documents that have not been indexed for their current version.
+  \item \code{OcrWorker} (P2/P4): OCR of remaining pages of a document, chained after indexing when useful; respects cancellation and document-version changes.
+  \item \code{CacheCleanupWorker} (periodic): enforces cache size limits for thumbnails, materialised PDF copies and TTS audio.
+\end{itemize}
+Workers are \code{@HiltWorker} classes in \code{app}, created through \code{HiltWorkerFactory} configured in \code{Application}. Foreground constraints are minimal (no network required). Active audio playback never depends on WorkManager.
+
+%======================================================================
+\section{Document change detection and invalidation}
+%======================================================================
+
+Each document row stores a version descriptor: size in bytes, last-modified timestamp and, when obtainable cheaply, a fingerprint computed from the file's size and the first and last 64\,KB. The version is checked when a document is opened, when the library is refreshed, when playback starts from a saved position, and before a background worker processes a document.
+
+When the version differs, all derived data is invalidated transactionally: extracted blocks, sections, page text metadata, OCR state and confidences, search entries, thumbnails and cached tiles for that document. If the page count is unchanged and block identifiers can be re-established, annotations and bookmarks remain attached to page/block positions; if the page count changed or the file cannot be read, annotations are preserved but flagged as ``unverified'' and are not displayed automatically on the new content until the user confirms. If the document identity is uncertain (unreadable, replaced by a different file with the same URI), annotations are never silently attached to unrelated content. Reading progress and TTS progress are reset to the first page when the document changes. Inaccessible files mark the document unavailable, cancel pending work and never crash the library or viewer.
+
+%======================================================================
+\section{Error handling strategy}
+%======================================================================
+
+\begin{longtable}{L{3.2cm}L{11.7cm}}
+\toprule
+\textbf{Subsystem} & \textbf{Failure modes and handling} \\
+\midrule
+\endhead
+SAF / filesystem & \code{SecurityException}, \code{FileNotFoundException}, revoked permissions, provider I/O errors. Caught at repository boundaries; grants and documents flagged inaccessible; typed \code{AppError} surfaced as UI state; retry and remove actions offered. \\
+PDF engine & Corrupt or password-protected files, native load failure, render failure, out-of-memory on huge pages. Open failures fall back from PDFium to \code{PdfRenderer}; password-protected files produce a clear message; render failure shows an error tile with retry; bitmap sizes are clamped to the cache budget and \code{OutOfMemoryError} is caught and converted into a failed tile. \\
+Text extraction & PDFBox parse errors on malformed pages are isolated per page: the page yields no text, is flagged, and OCR may still succeed. \\
+OCR & Missing model, recognition failure, cancellation, bitmap allocation failure. Marked in \code{pages.ocrState}; the original document is untouched; UI indicates unavailability; retry supported. \\
+TTS & Engine not installed or failed to initialise, missing language/voice, network-only voice, synthesis error, invalid WAV output, pause/resume limitations of streaming backend. All become typed states (\code{VoiceUnavailable}, \code{SynthesisFailed}, \code{EngineUnavailable}) with user actions (open TTS settings, choose another voice, switch backend); no silent substitution. \\
+Media3 playback & Playback exceptions, audio-focus loss (handled by ExoPlayer), missing temporary file (re-synthesise current chunk), service cancellation. Controller resets state and reports an actionable error. \\
+Database & Migration failures are avoided by explicit migrations; constraint errors are caught in repositories and returned as results. \\
+\bottomrule
+\caption{Error handling matrix.}
+\end{longtable}
+
+%======================================================================
+\section{Performance considerations}
+%======================================================================
+
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+  \item \textbf{Time to first page.} Opening uses a file descriptor without copying; page dimensions for visible pages are fetched lazily; tiles at the lowest adequate level are rendered first on background threads. Only the visible page is rendered at P0.
+  \item \textbf{Memory.} Bounded tile budget from the heap class; tile grids capped at 512\,px per tile; OCR renders clamped to 1600\,px; text analysis streams per page; TTS keeps at most three synthesised chunks ahead and one to two chunk pages of text in memory; images are ARGB\_8888 only where needed (RGB\_565 may be used for opaque tiles if memory profiling shows benefit).
+  \item \textbf{UI responsiveness.} No engine, database, file or synthesis call runs on the main thread; Compose state is updated from flows; zoom and scrolling are GPU transforms that do not re-request tiles until the level changes.
+  \item \textbf{TTS latency and continuity.} First audio starts as soon as the first chunk is synthesised; while it plays the next chunks are already queued in ExoPlayer. Chunk sizes are bounded so synthesis time per chunk stays short. Priority re-evaluation prevents indexing from delaying audio.
+  \item \textbf{Search.} FTS5 with bm25 and snippets; incremental index updates on persistence; no re-extraction at query time.
+  \item \textbf{I/O.} Sequential page processing, batched database writes per page, thumbnails generated off the critical path.
+  \item \textbf{No premature Vulkan.} Rendering stays with PDFium/PdfRenderer and HWUI compositing until benchmarks show a concrete bottleneck.
+\end{itemize}
+
+Performance instrumentation includes an in-app \code{PerformanceMetrics} registry (counters and timings for time-to-first-page, tile cache hits/misses, tile render times, TTS chunk preparation times, queue depths, time-to-first-audio, inter-chunk gaps) and an instrumented benchmark suite run on the emulator that reports real measurements for document opening, full-page and tile rendering, text extraction, structure analysis, FTS indexing and search, and OCR. Results are recorded in \code{docs/android\_pdf\_reader\_performance.tex}; no figures are invented.
+
+%======================================================================
+\section{Testing strategy}
+%======================================================================
+
+\paragraph{JVM unit tests} cover all pure logic:
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+  \item \code{core:common}: priority coordinator (FIFO within priority, dynamic re-prioritisation, bounded queue, cancellation, lane concurrency), text normaliser, geometry helpers.
+  \item \code{feature:document-structure}: reading order, multi-column ordering, paragraph merging and hyphenation, header/footer/footnote/list detection, heading patterns in English and Portuguese (Chapter/Capítulo, Section/Secção, decimal numbering), TOC merging, section hierarchy and end pages.
+  \item \code{feature:tts}: sentence splitting with abbreviations, chunking rules and invariants (all source characters covered, speech-to-display mapping monotonic, sentence spans inside chunk), language detection on Portuguese/English/mixed samples, section language resolution, voice resolver (no pt-BR for pt-PT, no cross-language substitution, gender fallback, unavailable result), pipeline with fake text provider, fake synthesiser and fake playback engine (incremental production, bounded buffers, cancellation, failure recovery, progress persistence).
+  \item \code{feature:search}: query building, snippet parsing, ranking boosts.
+  \item \code{feature:ocr}: mapping of recognition blocks to normalised text blocks.
+  \item \code{core:pdf-engine}: tile level selection, grid mathematics, tiered LRU cache.
+  \item \code{core:database}: entity/domain mapping and annotation rectangle encoding.
+\end{itemize}
+
+\paragraph{Instrumented tests} run against the SDK~35 emulator when available: Room FTS5 behaviour (case and diacritic insensitivity, phrase queries, ranking, snippets, fallback), migration 1$\rightarrow$2, PDF engines on generated PDFs (single and multi-page, many pages, mixed layouts, text extraction coordinates, tile vs full-page equivalence, cancellation), OCR with ML Kit on generated images, Media3 playback of generated WAV files, streaming foreground service lifecycle, and Compose UI smoke tests for the four main destinations and viewer navigation. Tests that require specific device TTS voices assert the graceful \code{Unavailable} behaviour on emulators without such voices instead of assuming installed engines.
+
+\paragraph{Test fixtures.} \code{core:testing} provides deterministic text fixtures and fakes; instrumented tests generate PDFs programmatically (Android \code{PdfDocument} or PDFBox on device) so no binary fixtures with unclear licences are committed.
+
+%======================================================================
+\section{Implementation phases and verification gates}
+%======================================================================
+
+\begin{longtable}{L{0.6cm}L{2.5cm}L{8.2cm}L{3.6cm}}
+\toprule
+\textbf{\#} & \textbf{Phase} & \textbf{Deliverables} & \textbf{Verification gate} \\
+\midrule
+\endhead
+1 & Foundation \& Library & Gradle multi-module build with convention plugins; core modules (common, database v1, datastore, filesystem, design system); SAF folder grants, recursive discovery, MediaStore discovery, Room persistence, library UI, favourites, recents, sorting, thumbnails; app shell with navigation and four tabs. & Build succeeds; unit tests green; library screens compile; database schema exported. \\
+2 & PDF Viewer & \code{PdfEngine} with PDFium and \code{PdfRenderer} engines, PDFBox text extractor, session manager, tile renderer and tiered cache, viewer with single/continuous/two-page modes, zoom, fit modes, thumbnails, TOC, page navigation, reader presentations (normal/sepia/night). & Build; tile/cache unit tests; instrumented engine/render tests if emulator available; viewer compiles and opens documents. \\
+3 & Text extraction \& structure & Page extraction and persistence, reading order, block detection, heading patterns, outline merge, section hierarchy, search-entry emission, \code{DocumentTextProvider}, indexing worker. & Unit tests for analyser; build; on-device extraction tests where available. \\
+4 & OCR & ML Kit provider, OCR detection, rendering for OCR, block mapping with confidence, caching and invalidation, \code{OcrWorker}. & Build; unit tests for mapping; instrumented recognition test if emulator available; graceful failure tests. \\
+5 & Incremental TTS & Chunking, language detection, voice manager and resolver, buffered Media3 backend, streaming backend, foreground services, controller, queueing, progress persistence, player UI, settings. & Unit tests for chunker/language/voice/pipeline; build; Media3 service playback test if emulator available; graceful voice-unavailable checks. \\
+6 & Text/audio sync & Source spans and character mapping, two synchronisation paths, viewer overlay and auto-scroll, tap-to-read, bookmark/passage resume, reading position. & Unit tests for offset mapping; build; integration checks with fake playback. \\
+7 & Search \& annotations & FTS5 search with fallback, global and in-document search UI, snippets, history, highlights, notes, bookmarks (page, passage, TTS), annotations UI and overlay. & FTS5 instrumented tests if emulator available; ranking and query unit tests; build. \\
+8 & Optimisation \& validation & Memory-pressure handling checks, performance instrumentation, instrumented benchmarks, large-document tests, lifecycle and error-recovery review, UI polish, final reports. & Benchmarks executed and recorded; tests run; all reports compiled; residual limitations documented. \\
+\bottomrule
+\end{longtable}
+
+Each phase ends with a build of the whole project, execution of the relevant unit tests, and an update to \code{docs/android\_pdf\_reader\_implementation.tex} describing what was implemented, what was verified and how, and what remains open. Features that could not be verified on available hardware (for example real TTS voices on an emulator without them) are recorded as such rather than claimed complete.
+
+%======================================================================
+\section{Key architectural decisions (summary)}
+%======================================================================
+\begin{enumerate}[leftmargin=1.4em,itemsep=2pt]
+  \item Single process, single Activity, Navigation Compose, Hilt, MVVM with focused ViewModels per feature.
+  \item All shared contracts and ports in a pure-JVM \code{core:common}; features never depend on each other's implementations.
+  \item PDF access behind \code{PdfEngine}; PDFium preferred with \code{PdfRenderer} fallback; PDFBox for text/outlines; rasterisation on background threads and GPU presentation in Compose; no Vulkan.
+  \item Tile-based visible-first rendering with resolution levels, single-flight requests, cancellation, adjacent prefetch and a three-tier cache with memory-pressure trimming.
+  \item SAF-only library discovery with persistent grants, recursive browsing, graceful revocation handling and no private-storage import requirement.
+  \item Room with explicit migrations and FTS5 via external-content virtual table plus triggers, with LIKE fallback.
+  \item Structure analysis as pure, testable heuristics combining font, spacing, position, numbering, language-specific keywords and embedded outlines; persisted and streamed per page.
+  \item Offline ML Kit Latin OCR with cached, version-validated results and graceful failure states.
+  \item Incremental TTS with bounded producer--consumer pipeline, per-section language detection (pt-PT only for Portuguese), strict voice resolution with explicit unavailability, Media3 MediaSessionService background playback as default and a streaming backend as alternative.
+  \item Lossless character-level mapping from speech text to source text, blocks and page coordinates for synchronisation and highlighting, with honest precision fallbacks.
+  \item Central priority coordinator with dynamic activity-based re-prioritisation; WorkManager only for deferrable background jobs.
+  \item Version-based invalidation of all derived data with cautious handling of annotations when document identity is uncertain.
+\end{enumerate}
+
+\end{document}

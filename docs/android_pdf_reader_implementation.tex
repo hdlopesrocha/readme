@@ -1,0 +1,277 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{amsmath}
+\usepackage[htt]{hyphenat}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{enumitem}
+\usepackage{listings}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{microtype}
+
+\definecolor{accent}{HTML}{1F4E79}
+\definecolor{codebg}{HTML}{F5F6F8}
+\hypersetup{colorlinks=true,linkcolor=accent,urlcolor=accent}
+\titleformat{\section}{\Large\bfseries\color{accent}}{\thesection}{0.7em}{}
+\titleformat{\subsection}{\large\bfseries\color{accent!85!black}}{\thesubsection}{0.6em}{}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small PDF Reader --- Implementation Report}
+\fancyhead[R]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{codebg},
+  frame=single,
+  rulecolor=\color{gray!40},
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false
+}
+
+\newcommand{\code}[1]{\texttt{#1}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\setlength{\emergencystretch}{3em}
+
+\title{\vspace{-1.2cm}\textbf{\color{accent}Native Android PDF Reader}\\[0.3em]
+\large Implementation Report}
+\author{Phases 1--8: what was built, how it was verified, and what remains open}
+\date{18 December 2026 \quad\textbar\quad Companion to \code{android\_pdf\_reader\_architecture.tex} and \code{android\_pdf\_reader\_performance.tex}}
+
+\begin{document}
+\maketitle
+\thispagestyle{fancy}
+
+\begin{abstract}
+This report documents the implementation of the offline-first Android PDF Reader described in the architecture baseline (\code{docs/android\_pdf\_reader\_architecture.tex}). The repository was empty when work began. The project is now an 18-module Gradle build (plus a \code{build-logic} included build) with 81 Kotlin source files ($\approx$17{,}200 lines) and 18 test source files ($\approx$2{,}900 lines). The debug APK builds (112.1\,MB including the bundled SQLite native libraries), 66 JVM unit tests pass, and 26 instrumented tests pass on an Android 15 (API 35, x86\_64) emulator. A second validation pass closed the gaps listed in the first edition of this report: real FTS5 search is now active on stock Android through the bundled SQLite driver, letter-spaced headings and numbered bibliography entries are handled correctly, both TTS backends were executed end-to-end with real speech synthesis, and viewer UI flows are covered by automated Compose tests. Every claim in this report is tied to a command that was run; features that were implemented but not device-verified, and behaviours that deviate from the baseline, are listed explicitly in Sections~\ref{sec:deviations} and~\ref{sec:limitations}.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+%======================================================================
+\section{Relationship to the architecture baseline}
+%======================================================================
+
+The architecture report was written and compiled to PDF before any application source was created. It remains the design baseline. This report records the implementation phase by phase, the verification performed after each phase, the decisions that had to be adjusted when the code met the real Android platform, and the residual gaps. The performance measurements taken on the available emulator are in \code{docs/android\_pdf\_reader\_performance.tex}.
+
+\paragraph{Toolchain compatibility.} The repository inspection found no existing project, only an Android SDK Platform 35, Build-Tools 35.0.0, JDK 21 and Gradle 8.10.2. The known-good stack already present in the local Gradle cache was used: AGP 8.8.1, Kotlin 2.1.0, KSP 2.1.0-1.0.29, Hilt 2.56.2, Room 2.7.1, Compose BOM 2025.02.00, Navigation Compose 2.8.6, DataStore 1.1.2, WorkManager 2.10.0, Media3 1.5.1, ML Kit \code{text-recognition} 16.0.1, \code{com.github.mhiew:pdfium-android} 1.9.2 and \code{com.tom-roush:pdfbox-android} 2.0.27.0. Two compatibility issues surfaced immediately and were resolved in \code{build-logic}: the Hilt Gradle plugin is compiled with Kotlin 2.1 metadata that the Kotlin 1.9 compiler embedded in Gradle 8.10's \code{kotlin-dsl} cannot read, so it (with KSP and the Compose compiler plugin) is a \code{runtimeOnly} dependency of the convention plugins and is applied by id only.
+
+%======================================================================
+\section{Repository layout and build}
+%======================================================================
+
+\begin{longtable}{L{2.9cm}L{1.0cm}L{1.2cm}L{9.6cm}}
+\toprule
+\textbf{Module} & \textbf{Files} & \textbf{LOC} & \textbf{Implemented contents} \\
+\midrule
+\endhead
+\code{core:common} & 17 & 1677 & Pure-JVM models, repository interfaces, service ports (\code{DocumentTextProvider}, \code{OcrProvider}, \code{TtsPlaybackPort}, \code{TtsVoiceCatalog}, \code{BackgroundWorkScheduler}, \code{PdfFileProvider}), \code{PriorityProcessingCoordinator}, text normalisation, search query builder, snippet builder, voice resolver and gender classifier, \code{PerformanceMetrics}. \\
+\code{core:database} & 7 & 1575 & Room v2 on the bundled SQLite driver (SQLite compiled with FTS5), schema (12 entities, exported \code{1.json}/\code{2.json}), \code{MIGRATION\_1\_2} implementing both the driver and SupportSQLite callbacks, 12 DAOs, repository implementations, \code{FtsIndex} (lazy FTS5 table and triggers, rebuild on first creation, safe LIKE fallback), driver-based raw queries and transactions, accent-insensitive search history. \\
+\code{core:datastore} & 1 & 131 & Preferences DataStore repository for theme, reader theme, viewer mode, sort, TTS speed/voice/gender/variant/backend, lookahead, engine preference. \\
+\code{core:filesystem} & 3 & 668 & SAF folder browsing and recursive scanning (plus \code{file://} descriptor support for app-owned files), persistent permissions, metadata/fingerprint, best-effort MediaStore discovery, \code{AndroidPdfFileProvider} with bounded work-copy cache, thumbnail store, TTS audio cache with stale-session cleanup, \code{CacheManager}. \\
+\code{core:pdf-engine} & 11 & 1639 & \code{PdfEngine} abstraction; \code{PdfiumEngine}; \code{PlatformPdfRendererEngine}; \code{PdfBoxTextExtractor} with a glyph-geometry line builder (font, size, bold/italic, normalised bounds, letter-spacing-aware word reconstruction, outline); \code{RoutingPdfEngine}; \code{PdfSessionManager}; tile grid maths; \code{LruCache}; \code{PdfTileCache} (L1/L2/L3, trim-memory); \code{TileRenderController} (single-flight, cancellation, prefetch, previews). \\
+\code{core:media} & 4 & 376 & Media3 \code{PdfPlaybackService} (\code{MediaSessionService}, ExoPlayer speech audio attributes, focus, noisy handling, wake mode), \code{Media3PlaybackConnection} over \code{MediaController}, playback models. \\
+\code{core:design-system} & 2 & 318 & Material 3 light/dark schemes, typography, display-only reader colour matrices (sepia/night), shared composables, formatters. \\
+\code{core:testing} & 1 & 366 & Fakes and in-memory repositories used by unit and instrumented tests. \\
+\code{feature:library} & 5 & 1497 & \code{OfflineDocumentRepository} (folder grants, scan, change invalidation, accessibility refresh, MediaStore), \code{ThumbnailGenerator}, pure \code{LibraryFilter}, library and folder ViewModels and Compose screens (SAF picker, filters, sorting, favourites, recents, thumbnails, progress, unavailable badges). \\
+\code{feature:viewer} & 2 & 2176 & \code{ViewerViewModel} and viewer UI: continuous, single-page and two-page modes; tile rendering; tap-to-read block selection; highlight/note/bookmark actions; search/TOC/thumbnail/annotation sheets; go-to-page; zoom buttons, pinch and double-tap; fit width/page; reader themes; TTS overlay, auto-follow and mini-player. \\
+\code{feature:tts} & 12 & 3060 & Sentence splitter, semantic chunker with lossless mappings, language detector and section resolver, \code{AndroidTtsEngine}, \code{TtsEngineManager}, \code{FileTtsSynthesizer}, \code{ChunkStreamFactory}, \code{TtsController} (buffered Media3 and streaming backends, navigation, speed, sleep timer, persistence, auto-continue), \code{StreamingTtsService}, Audio tab, full player. \\
+\code{feature:document-structure} & 4 & 1296 & Reading-order resolver; pure \code{TextStructureAnalyzer} (profile, headers/footers, footnotes, lists, tables, paragraphs with hyphenation, heading patterns EN/PT, title, outline merge, hierarchy); \code{StructureAccumulator}; \code{DocumentStructureService} implementing \code{DocumentTextProvider} with streaming per-page persistence and search-entry emission. \\
+\code{feature:ocr} & 2 & 315 & \code{OcrTextMapper} and \code{MlKitOcrProvider} (bundled Latin model, 1600\,px render, normalised boxes, line confidence, persistence, caching, failure states). \\
+\code{feature:search} & 1 & 412 & Global search ViewModel/screen: phrase toggle, history, highlighted snippets, engine badge, navigation to page with query. \\
+\code{feature:annotations} & 1 & 211 & \code{AnnotationGeometry} helpers, \code{AllAnnotationsViewModel}/screen grouped by document with delete/open. \\
+\code{feature:bookmarks} & 1 & 250 & Bookmarks ViewModel/screen with filters (all/pages/passages/audio), resume-audio action, delete/open. \\
+\code{feature:settings} & 1 & 700 & Settings ViewModel/screen: theme, reader appearance, reading mode, sort, engine, TTS engine/voice availability per language with manual voice picker and system settings intents, backend, speed, caches, diagnostics. \\
+\code{app} & 6 & 552 & \code{PdfReaderApplication} (Hilt, WorkManager configuration), \code{MainActivity}, navigation (4 bottom tabs + 8 routes), Hilt bindings, \code{WorkManagerScheduler}, four \code{@HiltWorker}s (thumbnails, indexing+OCR handoff, OCR continuation, cache cleanup), test entry point, manifest and resources. \\
+\midrule
+\textbf{Total (main)} & 81 & 17219 & 18 test files, 2947 lines (8 JVM test files, 9 instrumented test files; 66 + 26 tests). \\
+\bottomrule
+\caption{Module inventory at the end of Phase 8.}
+\end{longtable}
+
+\paragraph{Build outputs.} \code{./gradlew :app:assembleDebug} produces \code{app/build/outputs/apk/debug/app-debug.apk} (112{,}113{,}926 bytes). Size is dominated by PDFium native libraries for four ABIs, the bundled SQLite native library for four ABIs (\code{androidx.sqlite:sqlite-bundled} 2.5.2, added in the gap-closure pass), PDFBox-Android with Bouncy Castle, the bundled ML Kit Latin model, Media3/ExoPlayer and Compose. The merged manifest requests only \code{FOREGROUND\_SERVICE}, \code{FOREGROUND\_SERVICE\_MEDIA\_PLAYBACK}, \code{WAKE\_LOCK} and \code{POST\_NOTIFICATIONS}; the \code{INTERNET} permission pulled in transitively by a library is explicitly removed with \code{tools:node="remove"}.
+
+%======================================================================
+\section{Phase-by-phase implementation and verification}
+%======================================================================
+
+\subsection{Phase 1 --- Foundation and Library}
+\textbf{Implemented.} Convention plugins in \code{build-logic} (\code{pdfreader.android.library}, \code{.compose}, \code{.hilt}, \code{.application}, \code{pdfreader.jvm.library}); \code{core:common} with the priority coordinator (lane permits, bounded wait queue of 256 with fail-fast overflow, FIFO within priority, dequeue-time re-evaluation of activity boosts, cancellation race handing back transferred permits); DataStore preferences; Room schema v1 exported then upgraded to v2 with \code{MIGRATION\_1\_2} adding \code{documents.lastIndexedAt}, \code{pages.ocrConfidence} and \code{search\_history}; SAF filesystem, caches and thumbnail store; design system; library module with SAF folder picker, recursive scanning, change invalidation, accessibility refresh, filename filter, sorting, favourites, recents, thumbnails and reading progress; app shell with Hilt, four-tab navigation and WorkManager.
+
+\textbf{Verification.} \code{core:common} unit tests (17) cover coordinator ordering, FIFO tie-break, dynamic re-prioritisation, lane limits, queue overflow, cancellation and permit release on exceptions, plus normalisation, snippet parsing, query building and snippet highlighting. \code{feature:library} unit tests (5) cover sorting, diacritic-insensitive filename filtering, recents/favourites and finished detection. On the emulator, \code{DatabaseInstrumentedTest} (7 tests) verified the schema, the 1$\rightarrow$2 migration with data preservation, the real FTS5 path through the bundled SQLite driver (virtual table and trigger creation, case/diacritic-insensitive matching, ranking boosts, document scoping, phrase and prefix queries, history trimming and derived-data deletion) and the LIKE fallback with FTS disabled on the same database. A manual SAF walkthrough (DocumentsUI picker $\rightarrow$ Allow $\rightarrow$ scan) populated the library with a real PDF, generated its thumbnail via \code{ThumbnailWorker} and displayed it in the UI.
+
+\subsection{Phase 2 --- PDF Viewer}
+\textbf{Implemented.} \code{PdfEngine} with two full backends. \code{PdfiumEngine} opens all required state lazily per page, renders normalised regions directly by shifting and scaling the page into the tile bitmap, falls back to PDFBox for outlines when PDFium's bookmark list is empty, and serialises native access per document. \code{PlatformPdfRendererEngine} serialises access and renders regions through a scale/translate \code{Matrix} plus destination clip. \code{PdfBoxTextExtractor} uses a \code{PDFTextStripper} subclass collecting one line per visual line with normalised bounds, mean font size, dominant font, bold/italic hints and TTC text; it runs on a single-thread dispatcher. \code{RoutingPdfEngine} honours the engine preference and falls back to the other engine on open failure (except password-protected files). \code{PdfSessionManager} keeps a reference-counted LRU of at most two open documents shared by viewer, text extraction, OCR and TTS. Tile maths use 512\,px tiles at six resolution levels (512--3072\,px full-page width); the cache budgets 40\%/60\% of a heap-derived budget (16--64\,MB) plus an L3 preview cache and reacts to \code{onTrimMemory}. \code{TileRenderController} de-duplicates in-flight tiles, drops cancelled results, caches by tier, prefetches adjacent pages at P3 and renders L3 previews. The viewer implements continuous, single-page and two-page book modes (two-page only on wide layouts unless explicitly forced on a phone), pinch zoom, double-tap zoom, zoom buttons, fit width/page, page navigation, go-to-page, TOC, thumbnail sheet, reader normal/sepia/night/auto presentation via display colour matrices, and overlay layers for annotations, search hits and TTS highlights.
+
+\textbf{Verification.} Unit tests (7) cover level selection, exact page coverage, non-overlapping grids, visible-tile ordering, LRU eviction and trimming. On the emulator, \code{PdfEngineInstrumentedTest} (7 tests) opens PDFs with both engines, checks page geometry, full-page and tile rendering ink coverage, text extraction with coordinates and font sizes, Portuguese heading extraction, clean failures on corrupt/missing files, closed-handle rejection, the tile controller with real cache hits, prefetch, previews and cancellation, a 120-page document, and letter-spaced headings (a generated PDF draws tracked glyphs individually; both engines must extract ``2 Previous Work'', ``2.1 Binary Segmented Data'', ``3 Surface Nets'' and the normal body lines with correct word boundaries). A real 11-page paper was opened in the viewer on the emulator and rendered through PDFium (manual screenshot verification).
+
+\subsection{Phase 3 --- Text extraction and document structure}
+\textbf{Implemented.} Pure-Kotlin \code{TextStructureAnalyzer}: character-weighted body-font profile from a stratified sample of at most 16 pages; gutter-based two-column reading order with full-width bands; edge-zone headers/footers confirmed by cross-page frequency or page-number patterns (unconfirmed edge lines are retyped as paragraphs); footnote detection by marker, small font and bottom zone, with heading eligibility suppressed in the footnote zone; lists, tables (wide column gaps preserved by the PDFBox stripper as three-space separators), paragraphs with gap/indent/short-line breaks and end-of-line hyphenation; heading detection combining font size, bold, isolation, centring, all-caps and numbering/keyword patterns in English and Portuguese (Chapter/Capítulo, Part/Parte, Section/Secção/Seção, bare decimal numbering, Roman numerals, Appendix/Apêndice/Anexo, keyword headings); multi-line heading fusion; document title detection; PDF outline matching with level override and synthesis of unmatched entries; level normalisation and parent/end-page computation. \code{DocumentStructureService} streams pages one at a time (P1/P2 for on-demand page text, P4/INDEX for full structure), persists blocks and search entries per page, marks text-less pages \code{REQUIRED}, updates document indexing state and is retryable after cancellation. \code{DocumentIndexingWorker} indexes recently opened unindexed documents in the background and hands pages needing OCR to \code{OcrWorker}.
+
+\textbf{Verification.} 18 unit tests cover heading patterns, profile, chapter/subsection/Portuguese hierarchy, hyphenation, header/footer confirmation and retyping, footnotes, lists, two-column reading with title, outline merge and synthesis, TOC dot-leader exclusion, tables, footnote-zone precedence, title classification, stratified sampling, numbered bibliography entries (rejected as headings and emitted as list items) and the distinction between plain numbered headings and citation-like lines. On the real 11-page paper in the emulator, the complete pass over PDFium + PDFBox extracted exactly eight clean headings and sections: \emph{1 Background}, \emph{2 Previous Work}, \emph{2.1 Binary Segmented Data}, \emph{2.2 Existing Methods for Rendering Surfaces from Binary Data}, \emph{3 Surface Nets}, \emph{3.1 Generating Surface Nets}, \emph{3.2 Triangulating the Surface and Estimating the Distance Map} and \emph{References} --- the display title is classified as the document title instead of a section, and reference entries are no longer promoted. This is checked by \code{RealPaperVerificationTest}, which runs when the optional \code{real-paper.pdf} fixture is pushed to the app's external files directory and skips otherwise.
+
+\subsection{Phase 4 --- OCR}
+\textbf{Implemented.} \code{MlKitOcrProvider} with the bundled Latin model: cached result short-circuit on \code{DONE}, re-check inside the single-permit OCR lane, page render at 1600\,px long edge, ML Kit task bridged to a cancellable coroutine, paragraph mapping with normalised bounds and line confidence, transactional persistence of page record, blocks and search entries, \code{FAILED} marking with message on any error. \code{OcrWorker} processes at most 25 required pages per run and re-enqueues itself while pages remain. Pages without a usable text layer are flagged \code{REQUIRED} during extraction/structure passes and OCR is triggered on demand (viewer/TTS) or in the background.
+
+\textbf{Verification.} 3 unit tests cover block mapping, confidence normalisation and line output. \code{OcrInstrumentedTest} recognised text from a rendered generated page on the emulator, verified OCR flags, normalised bounds, confidence in $[0,1]$, persisted \code{DONE} state and cached second call.
+
+\subsection{Phase 5 --- Incremental TTS}
+\textbf{Implemented.} Pure-Kotlin sentence splitter (abbreviations, initials, decimals, list markers, English/Portuguese); semantic chunker (titles/headings separate, paragraphs primary, sentence-level splitting above 400 characters, word-level fallback above 220 characters for single long sentences, grouping of short paragraphs up to 300 characters, list items in order, headers/footers skipped) with exact character-level \code{speechToDisplay} maps and sentence spans; language detector and section-level \code{LanguageResolver}; strict \code{VoiceResolver} and conservative \code{VoiceGenderClassifier} (moved to \code{core:common} so settings can use the policy); \code{AndroidTtsEngine} (lazy init with one retry, voice discovery, \code{setLanguage}+\code{setVoice} validation, \code{synthesizeToFile} with WAV validation and duration parsing, streaming \code{speak}, rate control); \code{ChunkStreamFactory} (cold backpressured flow, page-at-a-time loading, deterministic anchor skipping); \code{TtsController} with bounded synthesis channel (lookahead from preferences) and bounded Media3 playlist, voice resolution per chunk against current preferences, progress persistence per chunk, completion and auto-continuation, chunk/paragraph/section navigation recomputed from the chunker, $\pm$10\,s seek, speed, sleep timer, error typing and cleanup of temporary audio; buffered Media3 backend with \code{PdfPlaybackService} verified for background playback; direct streaming backend with \code{StreamingTtsService} foreground notification; Audio tab and full player UI with bookmark-passage action.
+
+\textbf{Verification.} 13 unit tests cover sentence splitting, chunking rules and text/mapping invariants, long-paragraph and over-long-sentence splitting, language detection and section resolution, strict voice resolution (no pt-BR for pt-PT, no cross-region or cross-language substitution, gender preference with unlabelled fallback, network voices excluded, missing selected voice reported), gender classification and WAV parsing. On the emulator, \code{TtsInstrumentedTest} verified (a) the Media3 \code{PdfPlaybackService} through \code{Media3PlaybackConnection}: a generated 800\,ms WAV moves through READY, \code{isPlaying=true} with position advancing 0$\rightarrow$46$\rightarrow$296$\rightarrow$547$\rightarrow$798\,ms to ENDED; (b) the device TTS engine: \code{com.google.android.tts} reported 442 voices with 9 pt-PT, 17 en-US and 13 en-GB matches, all resolved \code{AVAILABLE} with \code{UNKNOWN} gender (the voice names carry no gender metadata), and the resolver reported \code{LANGUAGE\_NOT\_SUPPORTED} for any language without matching voices. \code{TtsPipelineInstrumentedTest} then drove the real \code{TtsController} end-to-end with a seeded bilingual document (two Portuguese paragraphs in section \code{pt}, two English paragraphs in section \code{en}) inside the application component: the buffered backend synthesised four paragraphs into real WAV files via Google TTS and played them through \code{PdfPlaybackService}: the session reached \code{COMPLETED} without error, 3 chunks were spoken, the language and voice switched \code{pt-PT}/\code{pt-PT-language} (chunks 0--1) $\rightarrow$ \code{en-GB}/\code{en-GB-language} (chunk 2, honouring the selected English variant), time to first audio was 2295\,ms, TTS progress was persisted, synchronisation ranges with normalised bounds were emitted (\code{precise=false} for the buffered estimate) and the session's temporary audio cache was empty afterwards. The streaming backend was then run on the same document with the en-US variant: \code{COMPLETED} without error, 3 chunks spoken directly by TextToSpeech (\code{pt-PT}, \code{pt-PT}, \code{en-US}), progress persisted, and 55 highlight updates of which 52 were \code{precise=true}, i.e.\ Google TTS delivered real \code{onRangeStart} word ranges in this backend.
+
+\subsection{Phase 6 --- Text/audio synchronisation}
+\textbf{Implemented.} \code{SpeechChunk} stores \code{speechToDisplay} and sentence spans carrying both display and speech ranges plus block id, page, bounds and block offsets. Buffered backend estimates the active sentence from playback position (cumulative character weighting) and marks it \code{precise=false}; the streaming backend converts \code{onRangeStart} offsets to display ranges and source sentences, marking them \code{precise=true}. \code{TtsController} exposes \code{SpokenRange}/\code{TtsHighlight} through \code{TtsPlaybackPort}. The viewer draws an orange rounded highlight over the active bounds on the page, follows the active page when follow mode is on (turning follow off when the user scrolls away and offering a ``Follow playback'' chip), resumes from saved anchor, and starts playback from a tapped paragraph.
+
+\textbf{Verification.} Mapping invariants are asserted in unit tests (monotonic map, character equality, sentence slices and range conversion). The end-to-end TTS tests above exercised the live synchronisation path: the buffered backend emitted time-estimated sentence ranges marked \code{precise=false} (bounds on page 0, non-empty display ranges, per-sentence indices), while the streaming backend consumed real \code{onRangeStart} callbacks and emitted 52 precise ranges mapped back to display offsets and PDF block bounds. Viewer rendering of the highlight overlay and auto-follow were exercised indirectly through the viewer UI flow tests (document, pages, selection and navigation), but the visual highlight overlay itself is not asserted by an image comparison test.
+
+\subsection{Phase 7 --- Search, annotations and bookmarks}
+\textbf{Implemented.} Search entries are written with every persisted page (native or OCR). \code{RoomSearchRepository} creates the FTS5 virtual table and triggers when the SQLite build supports FTS5; when it does not, it transparently falls back to parameterised LIKE queries over the normalised \code{searchableText} column. Query building strips all syntax characters, quotes tokens, prefixes the last term, supports phrase mode and explicit quotes; ranking combines the engine score, heading/title boost, phrase boost, recency decay and occurrence count; snippets are generated in Kotlin with accent/case-insensitive folding and original casing. Search history deduplicates accent- and case-insensitively and keeps the 20 most recent entries. Global search UI and in-document search sheet support phrase mode, highlighted snippets, history and navigation with the query. Annotations store normalised rectangles and notes locally (never in the PDF); viewers create/delete highlights, notes and page/passage/TTS bookmarks; the Bookmarks tab filters and resumes audio from passage bookmarks; Settings links to an all-annotations screen.
+
+\textbf{Verification.} Database instrumented tests (7) now exercise real FTS5 (through the bundled SQLite driver) for case/diacritic-insensitive matching, ranking boosts, document scoping, phrase and prefix queries, history dedupe/trimming and derived-data deletion, plus the LIKE fallback with FTS disabled. Unit tests cover query building, snippet highlighting and annotation geometry (3). \code{ViewerFlowUiTest} (4 Compose tests) drives the real viewer: opening a seeded document from the library, zoom/fit menu actions, page thumbnails, table-of-contents jumps to pages 3 and 1, tapping a paragraph to open the action bar, creating a yellow highlight, a note (dialog text input), a passage bookmark and a page bookmark with persistence verified in Room, listing them in the annotations and bookmarks sheet, in-document search for ``incremental'' with highlighted snippet and navigation to the matching page, and opening the document at its bookmarked page from the Bookmarks tab.
+
+\subsection{Phase 8 --- Optimisation and final validation}
+\textbf{Implemented / performed.} Memory-pressure callbacks on the tile cache; bounded queues and caches everywhere; diagnostics section reading real metrics; benchmark instrumentation; full build/test runs; real-device walkthrough; automated viewer flow tests; defect fixes found during verification (Section~\ref{sec:bugs}).
+
+\subsection{Gap-closure pass (second validation round)}
+After the first complete validation the open items were re-examined and closed where the environment allowed:
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+  \item \textbf{Real FTS5 on stock Android.} The platform SQLite of the Android 15 emulator has no FTS5 module, so search previously ran only through the LIKE fallback. Room was moved to the bundled SQLite driver (\code{androidx.sqlite:sqlite-bundled:2.5.2}), which compiles FTS5 in. Because Room's driver mode changes several contracts, the database layer was adapted: \code{FtsIndex} creates the FTS5 virtual table and triggers lazily through \code{useWriterConnection} (and rebuilds the index on first creation), raw search queries and transactions use the driver \code{Transactor} API (\code{writeTx} helper with \code{IMMEDIATE} transactions) instead of the deprecated \code{withTransaction}/SupportSQLite paths, \code{MIGRATION\_1\_2} implements both \code{migrate(SQLiteConnection)} and \code{migrate(SupportSQLiteDatabase)}, and the migration test uses the driver-based \code{MigrationTestHelper}. The LIKE fallback is retained and tested via \code{FtsIndex(db, forceDisable = true)}. On the device FTS5 is now reported available and used by all search queries.
+  \item \textbf{Letter-spaced headings.} \code{PdfBoxTextExtractor} now configures PDFTextStripper with high spacing tolerances and reconstructs word boundaries from glyph geometry in its own line builder: gaps are compared with an adaptive threshold (tracking + half a space width for letter-spaced lines, half a space width otherwise), explicit space glyphs are never duplicated and wide gaps still produce the triple-space table separator. Covered by an instrumented test that draws tracked headings glyph by glyph and by the real-paper verification.
+  \item \textbf{Bibliography false headings.} Numbered lines with no strong typographic signal (not larger, bold, centred or all-caps) that look like citations (author initials, years, ``et al.'', page numbers, ``Name, A.'' lists) are no longer headings and fall through to list/paragraph detection. A latent floating-point quirk that made full-width lines count as ``centred'' was also corrected (width threshold 0.72 instead of 0.8). Verified on the real paper (exactly eight proper sections).
+  \item \textbf{End-to-end TTS.} Both backends were executed end-to-end with real Google TTS synthesis and Media3 playback as described under Phase~5; the two earlier limitations (no full controller session, streaming backend unverified) are removed. The streaming test also produced real \code{onRangeStart} ranges.
+  \item \textbf{UI automation depth.} Four automated Compose viewer-flow tests were added (Section~\ref{sec:verification}); new production hooks needed for them are a \code{file://} branch in \code{SafFileSystem.openDescriptor}, a test tag on each rendered PDF page and accessibility descriptions on the highlight colour buttons. While writing the tests, jumping to the last page of a short document in continuous mode was found to leave the previous page as the first visible item (the page indicator then showed page 2 instead of page 3); the continuous list now has bottom content padding of 75\% of the viewport height so the last page can align with the top of the viewport.
+  \item \textbf{Benchmarks.} Re-run on the final build with FTS5 active (Run~3 in the performance report).
+\end{itemize}
+
+%======================================================================
+\section{Deviations from the architecture baseline}\label{sec:deviations}
+%======================================================================
+\begin{enumerate}[leftmargin=1.4em,itemsep=3pt]
+  \item \textbf{FTS5 availability and bundled SQLite.} The baseline assumed SQLite FTS5 on the device. On the Android 15 (API 35) emulator, the platform SQLite 3.44.3 is compiled \emph{without} FTS5 (verified with \code{sqlite3}: ``no such module: fts5''). In the first validation pass the LIKE fallback was therefore the active engine. In the gap-closure pass Room was moved to the bundled SQLite driver (\code{androidx.sqlite:sqlite-bundled:2.5.2}, compiled with FTS5), so the FTS5 path is now the active engine on every device and adds native libraries for four ABIs to the APK. Room driver mode required its own adaptations (lazy \code{FtsIndex} DDL through \code{useWriterConnection}, driver \code{Transactor} queries and \code{writeTx} transactions because \code{RoomDatabase.withTransaction} is not available with a driver, a dual-callback \code{MIGRATION\_1\_2} and a driver-based migration test helper). The LIKE fallback remains in place and is tested by disabling FTS explicitly.
+  \item \textbf{Requested permissions.} The merged manifest gained an \code{INTERNET} permission transitively; it is removed explicitly so the shipped app requests no network permission, consistent with the offline-first requirement. \code{POST\_NOTIFICATIONS} is requested at startup for foreground playback notifications.
+  \item \textbf{WorkManager initialisation.} WorkManager's default \code{WorkManagerInitializer} initialised the default (reflection) worker factory before \code{Configuration.Provider} was consulted, so \code{@HiltWorker} classes failed to instantiate (\code{NoSuchMethodException}). The initializer entry is removed from the merged manifest (\code{tools:node="remove"}), enabling on-demand initialisation with \code{HiltWorkerFactory}.
+  \item \textbf{Voice policy placement.} \code{VoiceResolver}/\code{VoiceGenderClassifier} live in \code{core:common} (not in \code{feature:tts}) so the settings screen can display availability without a feature-to-feature dependency. \code{TtsPlaybackPort} and \code{TtsVoiceCatalog} are the core ports used by viewer and settings.
+  \item \textbf{\code{PdfFileProvider} placement.} The file-access port declared by \code{core:pdf-engine} is implemented in \code{core:filesystem}, which therefore depends on \code{core:pdf-engine} (a core-to-core dependency; no cycle).
+  \item \textbf{Annotations on content change.} When a document's size or modification time changes, all derived data (text, structure, OCR, search index, thumbnails, tiles) is invalidated and reading/TTS progress is reset. Annotations and bookmarks are preserved; if a page count change is detected on open, block-linked bookmarks fall back to their page and annotations beyond the new page range are simply not displayed. The baseline's ``unverified'' flag was not added to the schema.
+  \item \textbf{MediaStore discovery.} Under scoped storage on API 35 the MediaStore query exposes no PDFs owned by other apps; the library reports this clearly and SAF folders remain the supported path, as anticipated in the baseline.
+  \item \textbf{Two-page mode.} Two-page spreads are used on widths $\ge$600\,dp; on narrower screens two-page mode falls back to single-page navigation with an explicit ``Show two pages side by side'' control, satisfying ``single-page on narrow phone layouts by default, manual override allowed''.
+  \item \textbf{Streaming backend background playback.} The streaming backend uses its own foreground service with a notification (no Media3 player exists for direct TTS); MediaSession transport is provided by the default buffered backend.
+\end{enumerate}
+
+%======================================================================
+\section{Verification log}\label{sec:verification}
+%======================================================================
+
+\subsection{Build and JVM unit tests}
+\begin{lstlisting}
+./gradlew :app:assembleDebug                 -> BUILD SUCCESSFUL
+./gradlew testDebugUnitTest test --continue  -> BUILD SUCCESSFUL (64 tests, 0 failures)
+\end{lstlisting}
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{@{}lrl@{}}
+\toprule
+\textbf{Module} & \textbf{Tests} & \textbf{Coverage focus} \\
+\midrule
+\code{core:common} & 17 & coordinator ordering/limits/cancellation/boosts, normalisation, snippet/query building, geometry, codec \\
+\code{core:pdf-engine} & 7 & level selection, tile grid coverage/ordering, LRU eviction/trim/removal \\
+\code{feature:document-structure} & 18 & patterns EN/PT, profile, hierarchy, hyphenation, headers/footers, footnotes, lists, columns, outline, tables, title, bibliography vs. numbered headings \\
+\code{feature:tts} & 13 & sentence splitting, chunking and mapping invariants, language detection/resolution, voice policy, WAV parsing \\
+\code{feature:library} & 5 & sorting, diacritic-insensitive filter, recents/favourites, progress and finished detection \\
+\code{feature:ocr} & 3 & block mapping, confidence normalisation, line output \\
+\code{feature:annotations} & 3 & normalisation, drag rects, pixel round-trip \\
+\midrule
+\textbf{Total} & \textbf{66} & 0 failures, 0 skipped \\
+\bottomrule
+\end{tabular}
+\caption{JVM unit test results (debug variants; release unit tests also pass).}
+\end{table}
+
+\subsection{Instrumented tests on the emulator}
+Device: \code{opensky\_test} AVD, Android 15 / API 35, x86\_64, 1080$\times$2400, 2048\,MB RAM, KVM acceleration, SwiftShader GPU, booted headless. Test APK and app APK installed with \code{adb install}; tests executed with \code{am instrument}.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabularx}{\textwidth}{L{4.4cm}rX}
+\toprule
+\textbf{Class} & \textbf{Tests} & \textbf{Result and key evidence} \\
+\midrule
+\code{DatabaseInstrumentedTest} & 7 & Pass. With the bundled SQLite driver, FTS5 is reported available and used: table/trigger creation, case/diacritic-insensitive matching, ranking boosts, document scoping, phrase and prefix queries, history dedupe/trimming, derived-data deletion; LIKE fallback verified with FTS disabled; 1$\rightarrow$2 migration validated with a driver-based helper and data retained. \\
+\code{PdfEngineInstrumentedTest} & 7 & Pass. PDFium and platform renderer: open, page info, full-page and tile ink coverage, PDFBox text with coordinates and fonts, Portuguese headings, clean failures on corrupt/missing files, closed-handle rejection, tile controller cache/prefetch/preview/cancellation, trim-memory, 120-page PDF, and letter-spaced headings reconstructed identically by both engines. \\
+\code{OcrInstrumentedTest} & 1 & Pass. ML Kit recognised text from a rendered page, normalised bounds, confidence present, \code{DONE} persisted, second call cached. \\
+\code{TtsInstrumentedTest} & 2 & Pass. Media3 \code{PdfPlaybackService} played a generated 800\,ms WAV to ENDED with advancing position; TTS engine available with 442 voices (pt-PT 9, en-US 17, en-GB 13), resolver rules hold for every language. \\
+\code{TtsPipelineInstrumentedTest} & 2 & Pass. Real \code{TtsController} sessions with Google TTS synthesis and Media3. Buffered: COMPLETED, 3 chunks, pt-PT$\rightarrow$en-GB variant, first audio 2.3\,s, progress persisted, highlights non-precise, audio cache cleaned. Streaming: COMPLETED, 3 chunks, pt-PT$\rightarrow$en-US, 55 highlights (52 precise from \code{onRangeStart}). \\
+\code{ViewerFlowUiTest} & 4 & Pass. Library$\rightarrow$viewer; zoom/fit menu, thumbnails jump to page 3, TOC jumps; paragraph action bar: yellow highlight, note dialog, passage bookmark, page bookmark persisted; annotations \& bookmarks sheet; in-document search result navigation; Bookmarks tab opens the document at the bookmarked page. \\
+\code{UiSmokeTest} & 1 & Pass (after clearing app data): Library empty state and top bar; navigates to Audio, Bookmarks, Settings and back. \\
+\code{BenchmarkInstrumentedTest} & 1 & Pass (results in the performance report, Run~3 with FTS5 active). \\
+\code{RealPaperVerificationTest} & 1 & Pass when the optional \code{real-paper.pdf} fixture is pushed to the app's external files directory (skipped otherwise): the real 11-page paper yields exactly eight clean headings/sections and no bibliography false sections. \\
+\midrule
+\textbf{Total} & \textbf{26} & All passing together in one full-suite run (77\,s) on the final build, plus the optional real-paper check. \\
+\bottomrule
+\end{tabularx}
+\caption{Instrumented verification on the emulator (final build).}
+\end{table}
+
+\paragraph{Manual on-device walkthrough.} Using UI automation on the emulator: tapped ``Add folder'', picked \code{Download/pdfreader} in DocumentsUI, granted access; the app scanned the folder (``Scanned pdfreader: 1 PDFs (1 new, 0 changed)''), the library showed the PDF with generated thumbnail, 1.5\,MB, 11 pages; WorkManager workers ran with \code{HiltWorkerFactory} (document \code{INDEXED}, thumbnail path set, 24 sections in the first-pass build); opening the PDF showed ``Page 1 of 11 · PDFIUM'' with the paper rendered in continuous mode; the Table of contents sheet listed the detected title and headings; MediaStore scan correctly reported that no additional PDFs are exposed under scoped storage. In the final build the same paper is checked by \code{RealPaperVerificationTest} and yields exactly eight clean headings/sections with the title classified as \code{TITLE} and bibliography entries handled as list items.
+
+\subsection{Defects found and fixed during verification}\label{sec:bugs}
+\begin{enumerate}[leftmargin=1.4em,itemsep=2pt]
+  \item \emph{PDFBox line flush lost after a refactor.} An early letter-spacing edit accidentally removed the \code{writeLineSeparator}/\code{writePageEnd} overrides, producing empty lines; caught by the instrumented PDF engine test (and observed on the real paper as spurious OCR fallback) and fixed. The final implementation was rewritten as a glyph-geometry line builder with dedicated tests.
+  \item \emph{WorkManager ignored \code{HiltWorkerFactory}.} The default startup initializer ran before \code{Configuration.Provider} was consulted; fixed by removing the initializer metadata (Section~\ref{sec:deviations}).
+  \item \emph{Accent-insensitive history dedupe.} SQLite \code{COLLATE NOCASE} does not equate ``Capítulo'' and ``capitulo''; history lookup now compares normalised text. Caught by the instrumented database test.
+  \item \emph{Transient TTS engine initialisation failure.} The first \code{TextToSpeech} bind returned ERROR on the emulator while an immediate retry succeeded; \code{ensureInitialized()} now retries once.
+  \item \emph{Real-paper misclassifications.} Letter-spaced headings extracted as ``P r e v i o u s   W o r k'', a footnote-zone line misdetected as a heading, numbered bibliography entries promoted to level-1 sections, and the display title treated as a section. Fixed by the footnote-zone precedence rule, the glyph-geometry line builder, the citation-like rejection heuristic, a title threshold/centring fix and the outline-independent level normalisation; the real paper now yields eight clean sections.
+  \item \emph{Centring test floating-point quirk.} Full-width lines (left 0.1, right 0.9) satisfied \code{width < 0.8f} due to float rounding and counted as ``centred''; the threshold was corrected to 0.72 and the new bibliography tests depend on the corrected behaviour.
+  \item \emph{Room driver mode.} After moving to the bundled SQLite driver: \code{migrate(SQLiteConnection)} had to be overridden in \code{MIGRATION\_1\_2}; \code{RoomDatabase.withTransaction} and \code{openHelper} are unavailable, so raw queries/transactions use \code{useWriterConnection}/\code{Transactor} and FTS DDL moved to \code{FtsIndex}; the migration test uses the driver-based helper. All caught by the instrumented database tests.
+  \item \emph{Jump to the last page in continuous mode.} Clicking the last thumbnail left the previous page as the first visible item because the list could not scroll far enough; fixed with bottom content padding of 75\% of the viewport height (caught by the thumbnails UI test, page indicator went from ``Page 2 of 3'' to ``Page 3 of 3'').
+  \item \emph{Search snippet prefix highlighting}, \emph{SearchHistory} insertion types, JUnit 4 \code{void} return requirement for Kotlin expression-body tests, and Compose test single-tap timing (a tap with \code{onDoubleTap} fires after the double-tap timeout, which the UI tests advance explicitly on the test clock).
+  \item \emph{Disk exhaustion during an early full build} required freeing regenerable Gradle caches and disabling the Gradle build cache; build directories were cleaned after the interrupted run.
+\end{enumerate}
+
+%======================================================================
+\section{Known limitations and open items}\label{sec:limitations}
+%======================================================================
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+  \item \textbf{Voice gender metadata.} Google TTS on the emulator exposes generic voice names (``pt-PT-language'', ``en-US-language''\dots) with no gender markers, so all voices classify as \code{UNKNOWN}; the male/female preference falls back to the best unlabelled voice of the correct language (allowed by the baseline when reliable metadata is absent) and the user can select an explicit voice manually. Engines that expose gendered names/voice codes use them. No voice from another language or region (e.g.\ pt-BR for pt-PT) is ever substituted.
+  \item \textbf{TTS controls not covered by device automation.} Play/pause/resume, stop, previous/next chunk, paragraph and section navigation, $\pm$10\,s seek, speed changes, sleep-timer expiry, auto-continue to the next document, background/screen-off/locked playback, media notification actions and audio-focus interruptions are implemented and compile-verified but were not exercised by automated device tests (the buffer/queue logic is unit-tested and both backends were run end-to-end). Buffered sentence highlighting is a time-proportional estimate (\code{precise=false}); the streaming backend uses real \code{onRangeStart} ranges when the engine reports them, and pauses by restarting the current chunk from its beginning because Android TextToSpeech has no pause.
+  \item \textbf{Gesture and layout automation.} Pinch-to-zoom, double-tap zoom, two-page book mode, annotation drag-rectangle selection, rotation/orientation changes, and the visual position of the TTS highlight overlay are not asserted by automated tests (menu zoom/fit, thumbnails, TOC, block selection actions, search, bookmarks, notes and highlights persistence are automated).
+  \item \textbf{Text-layer extraction cost and scope.} PDFBox text extraction remains the dominant cost (roughly 130--160\,ms per page on the emulator; minimum around 60\,ms). The glyph-geometry line builder is validated for horizontal Latin text (generated tracked headings and the real two-column paper); right-to-left scripts, vertical text and unusual custom encodings are not covered, and a first-page heading set at 1.35$\times$ body size or larger can still be classified as the document title when no larger title exists.
+  \item \textbf{OCR variance and performance environment.} ML Kit OCR measured between about 1.2\,s and 5\,s per 1600\,px page on the emulator across runs; all performance figures come from a software-rendered x86\_64 emulator (no physical device available) and should be re-measured on real hardware. Long scanned books remain expensive to OCR fully, although OCR is cached, prioritised, cancellable and batched.
+  \item \textbf{Highlight precision.} Viewer search highlights cover the whole matching text block (per-block bounds are stored; per-line rectangles are not), and TTS highlighting in the buffered backend highlights the estimated sentence bounds.
+  \item \textbf{FTS5 index lifecycle.} The FTS5 table and triggers live outside Room's generated schema and are created lazily by \code{FtsIndex}; on a database that already contains search entries when FTS is first created a \code{rebuild} runs once. FTS syntax characters in user input are stripped, so advanced FTS5 operators are intentionally not exposed.
+\end{itemize}
+
+%======================================================================
+\section{How to build and test}
+%======================================================================
+\begin{lstlisting}
+export JAVA_HOME=~/.jdks/jdk-21.0.13.1+2
+export ANDROID_HOME=~/android-sdk
+./gradlew :app:assembleDebug
+./gradlew testDebugUnitTest test          # 66 JVM unit tests
+# with an emulator/device connected:
+./gradlew :app:installDebug
+adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb shell pm grant com.pdfreader.app android.permission.POST_NOTIFICATIONS
+adb shell am instrument -w com.pdfreader.app.test/androidx.test.runner.AndroidJUnitRunner
+# optional real-paper check (otherwise RealPaperVerificationTest is skipped):
+adb push paper.pdf /sdcard/Android/data/com.pdfreader.app/files/real-paper.pdf
+\end{lstlisting}
+The schema JSONs live in \code{core/database/schemas} and are added to \code{androidTest} assets; the migration test uses \code{MigrationTestHelper} with the bundled SQLite driver. \code{DatabaseModule} builds Room with \code{BundledSQLiteDriver()} and the FTS5 schema is created by \code{FtsIndex}.
+
+\end{document}
