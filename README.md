@@ -78,7 +78,7 @@ Screenshots captured from the signed release build on the emulator live in `docs
 export JAVA_HOME=~/.jdks/jdk-21.0.13.1+2     # any JDK 17+ works
 export ANDROID_HOME=~/android-sdk            # SDK platform 35
 
-./gradlew :app:assembleDebug                 # -> app/build/outputs/apk/debug/app-debug.apk (112 MB debug)
+./gradlew :app:assembleDebug                 # -> app/build/outputs/apk/debug/app-debug.apk (76 MB debug, arm64-v8a + x86_64)
 ./gradlew :app:assembleRelease               # signed release APK (needs keystore.properties)
 ./gradlew testDebugUnitTest test             # 66 JVM unit tests
 
@@ -118,7 +118,7 @@ assets for `MigrationTestHelper`.
 ## Verification status (summary)
 
 - Signed release APK builds (64.92 MB, ABIs arm64-v8a + x86_64; includes native PDFium, bundled SQLite and the ML Kit model) and was installed and launched on the Android 15 emulator, where it scanned a real 11-page paper, rendered it through PDFium and produced its table of contents.
-- Debug APK builds (112 MB); 66 JVM unit tests pass.
+- Debug APK builds (76 MB with the release ABI set: arm64-v8a + x86_64); the validation run in `docs/` used an earlier 4-ABI debug APK of 112 MB. 66 JVM unit tests pass.
 - 26 instrumented tests pass together on the Android 15 (API 35, x86_64) emulator:
   - database: real FTS5 search/ranking/phrases + LIKE fallback + 1→2 migration (7);
   - PDF engines: PDFium and platform renderer, PDFBox text coordinates, tile controller/cancellation,
