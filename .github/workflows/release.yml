@@ -1,0 +1,54 @@
+name: Release APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Publish GitHub Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve tag and verify staged release artifacts
+        id: ver
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="v$(sed -nE 's/.*versionName[[:space:]]*=?[[:space:]]*"([^"]+)".*/\1/p' app/build.gradle.kts | head -1)"
+          fi
+          VERSION="${TAG#v}"
+          test -f "releases/PDFReader-v${VERSION}.apk"
+          # Keep the moving alias byte-identical to the tag being released.
+          cp "releases/PDFReader-v${VERSION}.apk" releases/PDFReader-latest.apk
+          (cd releases && sha256sum "PDFReader-v${VERSION}.apk" PDFReader-latest.apk > SHA256SUMS)
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Releasing ${TAG} (PDFReader-v${VERSION}.apk, PDFReader-latest.apk)"
+
+      - name: Create or update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: PDF Reader ${{ steps.ver.outputs.tag }}
+          body_path: releases/RELEASE_NOTES.md
+          files: |
+            releases/PDFReader-v${{ steps.ver.outputs.version }}.apk
+            releases/PDFReader-latest.apk
+            releases/SHA256SUMS
+            releases/RELEASE_NOTES.md
+          fail_on_unmatched_files: true
+          make_latest: true
+          overwrite_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
