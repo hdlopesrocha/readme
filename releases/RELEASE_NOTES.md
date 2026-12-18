@@ -1,0 +1,85 @@
+# PDF Reader — v1.0.0 Release
+
+**Tag:** `v1.0.0`
+**Package:** `com.pdfreader.app`
+**Version:** `1.0.0` (versionCode `1`)
+**Min SDK:** 26 (Android 8.0) · **Target/Compile SDK:** 35 (Android 15)
+**Native ABIs:** arm64-v8a x86_64
+**Build type:** Release, `debuggable=false`, signed (APK Signature Scheme v2) and 4-byte zipaligned.
+
+**Web showcase:** https://hdlopesrocha.github.io/readme/
+**Source repository:** https://github.com/hdlopesrocha/readme
+**Release page:** https://github.com/hdlopesrocha/readme/releases/tag/v1.0.0
+
+## What is PDF Reader?
+
+An offline-first native Android PDF reader written in Kotlin with Jetpack Compose and
+Material 3. PDF rendering (PDFium with an Android `PdfRenderer` fallback), PDFBox text
+extraction, ML Kit OCR, document-structure analysis, incremental text-to-speech through
+Media3, SQLite FTS5 search, annotations and bookmarks all run on-device. The app declares
+no `INTERNET` permission.
+
+## Highlights
+
+- **Rendering:** lazy per-page PDFium sessions, 512 px tiles across resolution levels
+  512–3072 px with an LRU tile cache, bounded prefetch/cancellation, single-page, continuous
+  and two-page modes, fit width/page, zoom, thumbnails, outline/TOC.
+- **Text and structure:** PDFBox-Android line extraction with glyph-geometry word
+  reconstruction (letter-spaced headings handled), body-font/gutter profile, reading order,
+  heading/subsection hierarchy, footnotes, lists, tables, title classification, outline merge.
+- **OCR:** on-device ML Kit Latin text recognition with the bundled model, cached per page,
+  background WorkManager continuation.
+- **Incremental TTS:** paragraph/sentence chunking with a lossless speech→display→PDF map,
+  per-section language detection, strict voices (Portuguese is always `pt-PT`, never `pt-BR`;
+  English is `en-US` or `en-GB`; no cross-language/region substitution), Media3
+  `MediaSessionService` playback (buffered) or direct streaming with `onRangeStart` word
+  highlighting, speed/seek/sleep timer/auto-continue, foreground notification.
+- **Search:** Room on the bundled SQLite driver (SQLite compiled with FTS5) with bm25 ranking,
+  snippets, accent-insensitive history, automatic LIKE fallback.
+- **Annotations and bookmarks:** highlights, notes, page/passage/TTS bookmarks, reading
+  progress, favourites and recents.
+- **Architecture:** 18 Gradle modules, Clean Architecture + MVVM, Hilt, Room, DataStore, SAF,
+  `PriorityProcessingCoordinator` (P0–P5, per-lane permits, bounded queues), WorkManager workers.
+
+## Assets
+
+| File | Purpose | Size | SHA-256 |
+|---|---|---|---|
+| `PDFReader-v1.0.0.apk` | Signed, zipaligned APK pinned to this release | 68078305 B (64.92 MB; 66483 KB) | `ab3d3b6e6176897518b747b2c9ac08059b9a52572de9cab3463a008c1cb736a3` |
+| `PDFReader-latest.apk` | Byte-identical “latest” alias of the APK | 68078305 B (64.92 MB; 66483 KB) | `ab3d3b6e6176897518b747b2c9ac08059b9a52572de9cab3463a008c1cb736a3` |
+| `SHA256SUMS` | Machine-readable checksums | — | — |
+| `RELEASE_NOTES.md` | This file | — | — |
+
+### Direct download URLs
+
+- Versioned APK: `https://github.com/hdlopesrocha/readme/releases/download/v1.0.0/PDFReader-v1.0.0.apk`
+- Latest alias: `https://github.com/hdlopesrocha/readme/releases/latest/download/PDFReader-latest.apk`
+- Checksums: `https://github.com/hdlopesrocha/readme/releases/download/v1.0.0/SHA256SUMS`
+- Release notes: `https://github.com/hdlopesrocha/readme/releases/download/v1.0.0/RELEASE_NOTES.md`
+
+`https://github.com/hdlopesrocha/readme/releases/latest/download/PDFReader-latest.apk` always resolves
+to the newest published PDFReader-latest.apk asset.
+
+## Signing
+
+- **Key:** RSA 4096, PKCS#12 keystore `keystore/pdfreader-release.jks`, alias `pdfreader`,
+  validity 10,000 days. The keystore and `keystore.properties` are git-ignored and kept
+  private — **back them up**; future APKs installed over this release must use the same key.
+- **APK signature scheme:** v2 verified by `apksigner`; 4-byte zipalign verified.
+- **APK signer certificate DN:** `CN=PDF Reader, OU=Release, O=PDF Reader, L=Local, ST=Local, C=US`
+- **APK signer certificate SHA-256:** `fe4a7fb83d297610cddc567cc14da42b466842462f31f04be9eccb37c4cc5770`
+- **APK signer certificate SHA-1:** `d6e7e850a2da8115c2f0250ccb4b9d16f59d8995`
+
+## Verification performed for this release
+
+- `./scripts/publish_release.sh` → `:app:assembleRelease` succeeded; `apksigner verify`
+  → Verifies (v2); `zipalign -c 4` → OK; manifest not debuggable; version 1.0.0
+  (1); SDK 26/35; ABIs arm64-v8a x86_64; no `INTERNET` permission.
+- 66 JVM unit tests pass; 26 instrumented tests pass together on the Android 15 (API 35,
+  x86_64) emulator (database/FTS5, PDF engines, letter-spaced headings, OCR, Media3 playback,
+  end-to-end TTS buffered and streaming, benchmarks, Compose UI smoke and viewer flows,
+  optional real-paper verification).
+- LaTeX reports in `docs/`: architecture (23 pp), implementation (13 pp),
+  performance (6 pp) compiled to PDF.
+
+Staged on 2026-12-18.
