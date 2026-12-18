@@ -7,6 +7,7 @@ hosted on GitHub Releases.
 ```bash
 npm ci
 npm run dev     # syncs assets, starts Vite on http://localhost:5173
+npm run preview # serves the production build on http://localhost:4173
 npm run build   # syncs assets, builds web/dist
 ```
 
