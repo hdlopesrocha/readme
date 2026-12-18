@@ -1,0 +1,33 @@
+# Gradle / Android
+.gradle/
+build/
+**/build/
+build-logic/.gradle/
+build-logic/**/build/
+local.properties
+*.iml
+.idea/
+.kotlin/
+captures/
+.cxx/
+
+# Release signing secrets (back them up privately; never commit)
+keystore/
+keystore.properties
+
+# Vue showcase: dependencies, build output and generated public assets
+web/node_modules/
+web/dist/
+web/public/media/
+web/public/downloads/
+web/public/docs/
+
+# LaTeX intermediates
+docs/*.aux
+docs/*.log
+docs/*.out
+docs/*.toc
+
+# OS / editor
+.DS_Store
+*.swp
