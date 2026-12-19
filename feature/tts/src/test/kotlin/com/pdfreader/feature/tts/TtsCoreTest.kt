@@ -40,6 +40,8 @@ class TtsCoreTest {
             sentences("O Sr. Manuel chegou. Trouxe p. ex. dois livros. Foi bom."),
         )
         assertEquals(listOf("Dr. Silva arrived.", "He brought e.g. two books."), sentences("Dr. Silva arrived. He brought e.g. two books."))
+        assertEquals(listOf("See Fig. 2 for details.", "Then read Sec. 3."), sentences("See Fig. 2 for details. Then read Sec. 3."))
+        assertEquals(listOf("The U.S. Army arrived.", "It was impressive."), sentences("The U.S. Army arrived. It was impressive."))
     }
 
     @Test
@@ -117,13 +119,50 @@ class TtsCoreTest {
     }
 
     @Test
-    fun `single over-long sentence is split at word boundaries`() {
-        val words = (1..120).joinToString(" ") { "word$it" } + "."
+    fun `long sentence is kept whole and never split mid-phrase`() {
+        val words = (1..80).joinToString(" ") { "word$it" } + "."
+        assertTrue(words.length > TextChunker.MAX_CHUNK_CHARS)
+        assertTrue(words.length <= TextChunker.HARD_MAX_CHUNK_CHARS)
         val chunks = TextChunker.chunk("doc", listOf(en(block("p1", words))))
-        assertTrue(chunks.size >= 2)
-        assertTrue(chunks.all { it.displayText.length <= TextChunker.LONG_SENTENCE_SPLIT_CHARS + 12 })
-        assertEquals(words, chunks.joinToString(" ") { it.displayText })
+        assertEquals(1, chunks.size)
+        assertEquals(words, chunks[0].displayText)
+        assertEquals(words, chunks[0].speechText)
         chunks.forEach { assertChunkInvariants(it) }
+    }
+
+    @Test
+    fun `long paragraph splits only between whole sentences`() {
+        val s1 = "First sentence " + (1..45).joinToString(" ") { "alpha$it" } + "."
+        val s2 = "Second sentence " + (1..55).joinToString(" ") { "beta$it" } + "."
+        val s3 = "Third sentence ends the paragraph."
+        val text = "$s1 $s2 $s3"
+        val chunks = TextChunker.chunk("doc", listOf(en(block("p1", text))))
+        assertTrue(chunks.size >= 2)
+        assertEquals(text, chunks.joinToString(" ") { it.displayText })
+        val wholeSentences = setOf(s1, s2, s3)
+        for (chunk in chunks) {
+            val parts = chunk.displayText.split(Regex("(?<=\\.)\\s+")).map { it.trim() }.filter { it.isNotEmpty() }
+            assertTrue("chunk must contain only complete sentences", parts.isNotEmpty())
+            assertTrue("chunk boundary broke a sentence: ${chunk.displayText}", parts.all { it in wholeSentences })
+        }
+        chunks.forEach { assertChunkInvariants(it) }
+    }
+
+    @Test
+    fun `extreme sentence splits only at clause boundaries`() {
+        val clause = "This clause keeps several words together"
+        val sentence = (1..70).joinToString(", ") { "$clause number $it" } + "."
+        assertTrue(sentence.length > TextChunker.HARD_MAX_CHUNK_CHARS)
+        val chunks = TextChunker.chunk("doc", listOf(en(block("p1", sentence))))
+        assertTrue(chunks.size >= 2)
+        assertEquals(sentence, chunks.joinToString(" ") { it.displayText })
+        for (chunk in chunks) {
+            val t = chunk.displayText.trim()
+            assertTrue("piece must end at a clause or sentence boundary: ${t.takeLast(30)}", t.endsWith(",") || t.endsWith("."))
+            assertTrue("piece must start at a clause start: ${t.take(30)}", t.startsWith(clause))
+            assertTrue(chunk.displayText.length <= TextChunker.HARD_MAX_CHUNK_CHARS)
+            assertChunkInvariants(chunk)
+        }
     }
 
     @Test
