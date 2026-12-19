@@ -2,7 +2,7 @@ package com.pdfreader.core.common.model
 
 enum class IndexingState { NONE, QUEUED, RUNNING, INDEXED, FAILED }
 
-enum class DocumentSource { SAF_TREE, MEDIA_STORE }
+enum class DocumentSource { SAF_TREE, MEDIA_STORE, FILESYSTEM }
 
 /** Cheap descriptor used to detect external modification of a PDF. */
 data class DocumentVersion(

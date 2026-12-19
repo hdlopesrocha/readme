@@ -25,8 +25,10 @@ import javax.inject.Singleton
 
 /**
  * Folder grants, recursive scanning, MediaStore discovery, accessibility verification and
- * document-change invalidation. The library is SAF-only: no storage permission is requested
- * and documents are never imported into private storage.
+ * document-change invalidation. Access is granted per folder through the Storage Access
+ * Framework, or through the optional direct filesystem browser (file:// tree grants backed by
+ * the storage-access permission); documents are read in place and never imported into
+ * private storage.
  */
 @Singleton
 class OfflineDocumentRepository @Inject constructor(
@@ -115,7 +117,7 @@ class OfflineDocumentRepository @Inject constructor(
                             addedAt = now,
                             fingerprint = fingerprint,
                             accessible = true,
-                            source = DocumentSource.SAF_TREE,
+                            source = d.source,
                         ),
                     )
                     added++
@@ -185,6 +187,11 @@ class OfflineDocumentRepository @Inject constructor(
         }
         val meta = saf.queryMeta(uri)
         val now = System.currentTimeMillis()
+        val inferredSource = if (Uri.parse(uri).scheme == "file") {
+            DocumentSource.FILESYSTEM
+        } else {
+            DocumentSource.SAF_TREE
+        }
         val doc = Document(
             id = id,
             uri = uri,
@@ -195,7 +202,7 @@ class OfflineDocumentRepository @Inject constructor(
             relativePath = relativePath,
             addedAt = now,
             accessible = meta?.exists != false,
-            source = DocumentSource.SAF_TREE,
+            source = inferredSource,
         )
         documentRepository.upsertDocuments(listOf(doc))
         return doc
@@ -210,7 +217,7 @@ class OfflineDocumentRepository @Inject constructor(
         val grantAccessible = HashMap<Long, Boolean>()
         for (grant in grants) {
             val ok = saf.hasPersistedPermission(grant.treeUri) &&
-                saf.resolveFolder(Uri.parse(grant.treeUri), "") != null
+                saf.isTreeAccessible(Uri.parse(grant.treeUri))
             grantAccessible[grant.id] = ok
             folderGrantRepository.markFolderVerified(grant.id, ok)
         }

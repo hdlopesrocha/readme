@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SdStorage
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
@@ -212,6 +213,7 @@ fun LibraryRoute(
     onOpenDocument: (String) -> Unit,
     onOpenFolder: (Long, String) -> Unit,
     onOpenSearch: () -> Unit,
+    onBrowseStorage: () -> Unit,
     viewModel: LibraryViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -232,6 +234,7 @@ fun LibraryRoute(
         },
         onOpenFolder = onOpenFolder,
         onOpenSearch = onOpenSearch,
+        onBrowseStorage = onBrowseStorage,
         onToggleFavorite = viewModel::toggleFavorite,
         onSort = viewModel::setSort,
         onQueryChange = viewModel::onQueryChange,
@@ -251,6 +254,7 @@ fun LibraryScreen(
     onOpenDocument: (Document) -> Unit,
     onOpenFolder: (Long, String) -> Unit,
     onOpenSearch: () -> Unit,
+    onBrowseStorage: () -> Unit,
     onToggleFavorite: (Document) -> Unit,
     onSort: (LibrarySort) -> Unit,
     onQueryChange: (String) -> Unit,
@@ -320,6 +324,11 @@ fun LibraryScreen(
                         }
                         DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
                             DropdownMenuItem(
+                                text = { Text("Browse storage (SD card and folders)") },
+                                leadingIcon = { Icon(Icons.Filled.SdStorage, contentDescription = null) },
+                                onClick = { overflowOpen = false; onBrowseStorage() },
+                            )
+                            DropdownMenuItem(
                                 text = { Text("Scan device PDFs (MediaStore)") },
                                 leadingIcon = { Icon(Icons.Filled.Devices, contentDescription = null) },
                                 onClick = { overflowOpen = false; onScanDevice() },
@@ -366,7 +375,7 @@ fun LibraryScreen(
                             EmptyState(
                                 icon = Icons.Filled.FolderOpen,
                                 title = "Your library is empty",
-                                message = "Choose folders on this device to discover PDFs. Files stay where they are; nothing is uploaded or copied.",
+                                message = "Browse your SD card and existing folders, or choose folders on this device, to discover PDFs. Files stay where they are; nothing is uploaded or copied.",
                                 actionLabel = "Add folder",
                                 onAction = onAddFolder,
                             )
@@ -390,6 +399,14 @@ fun LibraryScreen(
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
+                            item(key = "browse-storage") {
+                                FolderActionCard(
+                                    title = "Browse storage",
+                                    subtitle = "SD card & folders",
+                                    icon = Icons.Filled.SdStorage,
+                                    onClick = onBrowseStorage,
+                                )
+                            }
                             items(state.folders, key = { "folder-${it.id}" }) { folder ->
                                 FolderCard(
                                     folder = folder,

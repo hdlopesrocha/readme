@@ -6,12 +6,22 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Optional direct storage browsing ("Browse storage"): includes existing SD-card and
+         shared-storage folders. API 30+ uses All files access; API 26-29 use the legacy read
+         permission with legacy external storage. SAF folder grants need neither. -->
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
     <!-- Offline-first: no network permission is needed by any feature. -->
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
 
     <application
         android:name=".PdfReaderApplication"
         android:allowBackup="false"
+        android:requestLegacyExternalStorage="true"
         android:icon="@drawable/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"

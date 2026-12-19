@@ -28,7 +28,7 @@ class AndroidPdfFileProvider @Inject constructor(
         val parsed = Uri.parse(uri)
         if (parsed.scheme == "file") {
             val file = parsed.path?.let { File(it) } ?: return null
-            return file.takeIf { it.exists() && it.canRead() && it.isFile }
+            return file.takeIf { it.exists() && it.isFile && saf.isAccessible(uri) }
         }
         return workCache.materialize(uri, cacheKey, saf)
     }

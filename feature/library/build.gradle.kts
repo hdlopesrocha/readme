@@ -14,6 +14,7 @@ dependencies {
     implementation(project(":core:design-system"))
     implementation(libs.androidx.hilt.navigation.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.documentfile)
     testImplementation(project(":core:testing"))

@@ -30,6 +30,7 @@ import com.pdfreader.feature.annotations.AllAnnotationsRoute
 import com.pdfreader.feature.bookmarks.BookmarksRoute
 import com.pdfreader.feature.library.FolderRoute
 import com.pdfreader.feature.library.LibraryRoute
+import com.pdfreader.feature.library.StorageBrowserRoute
 import com.pdfreader.feature.search.SearchRoute
 import com.pdfreader.feature.settings.SettingsRoute
 import com.pdfreader.feature.tts.ui.AudioRoute
@@ -44,8 +45,11 @@ object Routes {
     const val SEARCH = "search"
     const val PLAYER = "player"
     const val ANNOTATIONS = "annotations"
+    const val STORAGE = "storage"
 
     fun folder(folderId: Long, path: String): String = "folder/$folderId?folderPath=${Uri.encode(path)}"
+    fun storage(path: String = ""): String =
+        if (path.isBlank()) STORAGE else "storage?storagePath=${Uri.encode(path)}"
     fun viewer(documentId: String, page: Int = 0, query: String = ""): String {
         val base = "viewer/$documentId?page=$page"
         return if (query.isBlank()) base else "$base&query=${Uri.encode(query)}"
@@ -103,6 +107,21 @@ fun AppNavigation() {
                     onOpenDocument = { documentId -> navController.navigate(Routes.viewer(documentId)) },
                     onOpenFolder = { folderId, path -> navController.navigate(Routes.folder(folderId, path)) },
                     onOpenSearch = { navController.navigate(Routes.SEARCH) },
+                    onBrowseStorage = { navController.navigate(Routes.storage()) },
+                )
+            }
+            composable(
+                route = "storage?storagePath={storagePath}",
+                arguments = listOf(
+                    navArgument("storagePath") { type = NavType.StringType; defaultValue = "" },
+                ),
+            ) { entry ->
+                val storagePath = entry.arguments?.getString("storagePath").orEmpty()
+                StorageBrowserRoute(
+                    path = storagePath,
+                    onBack = { navController.popBackStack() },
+                    onOpenPath = { path -> navController.navigate(Routes.storage(path)) },
+                    onOpenDocument = { documentId -> navController.navigate(Routes.viewer(documentId)) },
                 )
             }
             composable(

@@ -184,7 +184,7 @@ class LibraryViewModel @Inject constructor(
                 message.value = if (count > 0) {
                     "Found $count PDFs through MediaStore."
                 } else {
-                    "No additional PDFs are exposed through MediaStore on this device. Use folders for full access."
+                    "No additional PDFs are exposed through MediaStore on this device. Use Browse storage or folders for full access."
                 }
                 if (count > 0) scheduler.scheduleThumbnails()
             } catch (e: Throwable) {
