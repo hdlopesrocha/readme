@@ -143,14 +143,22 @@ no \`INTERNET\` permission.
   snippets, accent-insensitive history, automatic LIKE fallback.
 - **Annotations and bookmarks:** highlights, notes, page/passage/TTS bookmarks, reading
   progress, favourites and recents.
+- **Storage browsing:** the Library home has a **Browse storage** card (and overflow-menu
+  entry) that lists internal shared storage and removable SD card volumes so existing folders
+  can be explored directly. On Android 11+ this optional mode requests All files access; on
+  Android 8–10 it uses the legacy storage read permission (SAF folder grants need neither).
+  Any browsed folder or whole volume can be added to the library as a \`file://\` tree grant
+  and scanned, indexed and read in place; the system folder picker remains as the
+  individual-folder fallback.
 - **Reading experience:** a visible **Read aloud** button in the PDF viewer toolbar starts TTS
   at the current page (and pauses/resumes an active session); focal-point two-finger pinch
   zoom and pan in continuous, single-page and two-page modes; the current page is saved when
   leaving or backgrounding the viewer and restored on reopen; TTS can seek to the current PDF
   page from the viewer menu or TTS bar; stable tile keys and page aspect ratios keep scrolling
   free of flicker.
-- **Architecture:** 18 Gradle modules, Clean Architecture + MVVM, Hilt, Room, DataStore, SAF,
-  \`PriorityProcessingCoordinator\` (P0–P5, per-lane permits, bounded queues), WorkManager workers.
+- **Architecture:** 18 Gradle modules, Clean Architecture + MVVM, Hilt, Room, DataStore, SAF
+  with optional direct storage browsing, \`PriorityProcessingCoordinator\` (P0–P5, per-lane
+  permits, bounded queues), WorkManager workers.
 
 ## Assets
 
@@ -188,12 +196,14 @@ to the newest published ${APK_LATEST} asset.
   debuggable; version ${VERSION} (${VERSION_CODE}); SDK ${MIN_SDK}/${TARGET_SDK}; ABIs
   ${NATIVE_CODE}; no \`INTERNET\` permission.
 - 74 JVM unit tests pass (including six zoom/pan math tests and phrase-safe TTS chunking
-  tests); 30 instrumented tests pass together on the Android 15 (API 35, x86_64) emulator
-  (database/FTS5, PDF engines, letter-spaced headings, OCR, Media3 playback, end-to-end TTS
-  buffered and streaming, benchmarks, Compose UI smoke and viewer flows — including the
-  toolbar Read aloud button, two-finger pinch zoom, page save/restore and TTS seek-to-page —
-  plus optional real-paper verification).
-- LaTeX reports in \`docs/\`: architecture (23 pp), implementation (13 pp),
+  tests); 34 instrumented tests pass together on the Android 15 (API 35, x86_64) emulator
+  with a virtual removable SD card attached (database/FTS5, PDF engines, letter-spaced
+  headings, OCR, Media3 playback, end-to-end TTS buffered and streaming, file:// storage
+  access including the removable SD card volume, Browse-storage UI flows opening an existing
+  folder on the SD card and adding it to the library, benchmarks, Compose UI smoke and viewer
+  flows — including the toolbar Read aloud button, two-finger pinch zoom, page save/restore
+  and TTS seek-to-page — plus optional real-paper verification).
+- LaTeX reports in \`docs/\`: architecture (25 pp), implementation (14 pp),
   performance (6 pp) compiled to PDF.
 
 Staged on ${APK_MODIFIED}.
