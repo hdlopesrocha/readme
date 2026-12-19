@@ -344,6 +344,25 @@ class ViewerFlowUiTest {
     }
 
     @Test
+    fun toolbarReadAloudButtonStartsTtsFromCurrentPage() = runBlocking {
+        openDocumentFromLibrary()
+        composeRule.onNodeWithContentDescription("Read aloud").performClick()
+        composeRule.waitUntil(20_000) {
+            runBlocking {
+                val snap = entryPoint.ttsController().snapshot.value
+                snap.documentId == docId && snap.pageIndex == 0
+            }
+        }
+        val snap = entryPoint.ttsController().snapshot.value
+        assertEquals(docId, snap.documentId)
+        assertEquals(0, snap.pageIndex)
+        // The mini player appears once the session is active.
+        waitForText("Read page 1", substring = true)
+        entryPoint.ttsController().stop()
+        Unit
+    }
+
+    @Test
     fun closeSavesCurrentPageAndReopenRestoresIt() = runBlocking {
         openDocumentFromLibrary()
         openMoreMenu()
