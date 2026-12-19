@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
@@ -384,7 +385,11 @@ fun ViewerScreen(
             )
         },
         bottomBar = {
-            Column {
+            // The activity draws edge-to-edge and AppNavigation hides its own bottom bar on
+            // the viewer route, so the viewer bottom bars must inset themselves above the
+            // system navigation bar; otherwise the TTS "Read page N" row and paragraph
+            // actions sit underneath the OS navigation buttons.
+            Column(Modifier.navigationBarsPadding()) {
                 if (selectedBlock != null && selectedPage != null) {
                     BlockActionBar(
                         block = selectedBlock,
