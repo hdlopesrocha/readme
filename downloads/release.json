@@ -1,0 +1,35 @@
+{
+  "name": "PDF Reader",
+  "version": "1.0.6",
+  "versionCode": 7,
+  "tag": "v1.0.6",
+  "package": "com.pdfreader.app",
+  "minSdk": 26,
+  "targetSdk": 35,
+  "abis": [
+    "arm64-v8a",
+    "armeabi-v7a",
+    "x86",
+    "x86_64"
+  ],
+  "certSha256": "fe4a7fb83d297610cddc567cc14da42b466842462f31f04be9eccb37c4cc5770",
+  "repo": "hdlopesrocha/readme",
+  "pagesUrl": "https://hdlopesrocha.github.io/readme/",
+  "releaseUrl": "https://github.com/hdlopesrocha/readme/releases/tag/v1.0.6",
+  "latestReleaseUrl": "https://github.com/hdlopesrocha/readme/releases/latest",
+  "apk": {
+    "file": "PDFReader-v1.0.6.apk",
+    "latestFile": "PDFReader-latest.apk",
+    "size": 59912286,
+    "sizeLabel": "57.14 MB",
+    "kbLabel": "58508 KB",
+    "sha256": "8000905870d6d22449fc668b6516287eceb03bdaf9c31fb1f6c0b74916a662dd",
+    "url": "https://github.com/hdlopesrocha/readme/releases/download/v1.0.6/PDFReader-v1.0.6.apk",
+    "latestUrl": "https://github.com/hdlopesrocha/readme/releases/latest/download/PDFReader-latest.apk"
+  },
+  "checksumsFile": "SHA256SUMS",
+  "checksumsUrl": "https://github.com/hdlopesrocha/readme/releases/download/v1.0.6/SHA256SUMS",
+  "notesFile": "RELEASE_NOTES.md",
+  "notesUrl": "https://github.com/hdlopesrocha/readme/releases/download/v1.0.6/RELEASE_NOTES.md",
+  "apkModified": "2026-12-19"
+}
