@@ -53,10 +53,16 @@ export const features = [
     body: 'Four highlight colours, paragraph notes, page, passage and TTS bookmarks, favourites and a unified annotations & bookmarks sheet — all stored locally with normalised PDF coordinates.',
   },
   {
+    icon: 'folder',
+    title: 'SD card & existing folders',
+    tag: 'Storage',
+    body: 'Browse storage lists internal storage and removable SD card volumes, explores existing folders and opens PDFs in place. Any folder or whole volume can be added to the library as a file:// tree grant for scanning and indexing. Optional All files access on Android 11+ (legacy storage read on Android 8–10); the SAF folder picker remains the fallback.',
+  },
+  {
     icon: 'shield',
     title: 'Offline-first by construction',
     tag: 'Privacy',
-    body: 'No INTERNET permission. SAF folders are read in place through a bounded work-copy cache; thumbnails and TTS audio caches are size-limited and cleaned by a Worker. Hilt, Clean Architecture and MVVM across 18 Gradle modules.',
+    body: 'No INTERNET permission. SAF folders and optionally browsed storage volumes are read in place through a bounded work-copy cache; thumbnails and TTS audio caches are size-limited and cleaned by a Worker. Hilt, Clean Architecture and MVVM across 18 Gradle modules.',
   },
 ];
 
@@ -66,11 +72,11 @@ export const screenshots = [
     label: 'Library',
     title: 'Your PDFs, in place',
     image: 'media/screens/library.webp',
-    alt: 'PDF Reader library screen showing the pdfreader SAF folder, Continue reading card and paper.pdf with 11 pages',
+    alt: 'PDF Reader library screen showing the Browse storage card, ReaderSample folder and paper.pdf with 11 pages',
     points: [
-      'Folders are granted through the Storage Access Framework; files stay where they are and are never copied to a server.',
+      'Browse storage explores existing folders on internal storage or an SD card; individual folders can also be granted through the Storage Access Framework. Files stay where they are and are never copied to a server.',
       'Thumbnails, indexing and structure analysis are scheduled as WorkManager workers with Hilt.',
-      'Continue reading, favourites, recents and a bounded work-copy cache for inaccessible URIs.',
+      'Continue reading, favourites, recents and a bounded work-copy cache for content URIs.',
     ],
   },
   {
@@ -220,7 +226,7 @@ export const moduleGroups = [
       { name: 'common', note: 'domain models, repository ports, voice resolver, priority coordinator' },
       { name: 'database', note: 'Room v2 on bundled SQLite + FTS5, DAOs, migrations' },
       { name: 'datastore', note: 'Preferences DataStore settings' },
-      { name: 'filesystem', note: 'SAF scanning, file provider, thumbnail & TTS audio caches' },
+      { name: 'filesystem', note: 'SAF + direct storage browsing, file provider, thumbnail & TTS audio caches' },
       { name: 'pdf-engine', note: 'PDFium, PdfRenderer, PDFBox text, tiles, LRU cache' },
       { name: 'media', note: 'Media3 MediaSessionService playback' },
       { name: 'design-system', note: 'Material 3 theme, reader colour matrices' },
@@ -231,7 +237,7 @@ export const moduleGroups = [
     name: 'feature',
     tone: 'blue',
     modules: [
-      { name: 'library', note: 'SAF folders, sorting, filtering, recents, favourites' },
+      { name: 'library', note: 'SAF folders, Browse storage, sorting, filtering, recents, favourites' },
       { name: 'viewer', note: 'tile canvas, zoom, TOC, thumbnails, block actions' },
       { name: 'tts', note: 'chunker, language detector, controllers, services, UI' },
       { name: 'document-structure', note: 'profile, reading order, heading hierarchy' },
@@ -248,14 +254,14 @@ export const docs = [
   {
     file: 'docs/android_pdf_reader_architecture.pdf',
     title: 'Architecture',
-    pages: '23 pages',
+    pages: '25 pages',
     body: 'Pre-implementation baseline: requirements, module boundaries, data model, rendering, text/structure pipeline, TTS, search, workers and performance budgets.',
   },
   {
     file: 'docs/android_pdf_reader_implementation.pdf',
     title: 'Implementation',
-    pages: '13 pages',
-    body: 'Phase-by-phase implementation log, verification evidence, deviations, the gap-closure pass (FTS5, letter-spaced headings, TTS end-to-end, UI flows) and known limitations.',
+    pages: '14 pages',
+    body: 'Phase-by-phase implementation log, verification evidence, deviations, the gap-closure pass (FTS5, letter-spaced headings, TTS end-to-end, UI flows, direct storage browsing) and known limitations.',
   },
   {
     file: 'docs/android_pdf_reader_performance.pdf',
@@ -267,7 +273,8 @@ export const docs = [
 
 export const verification = [
   '74 JVM unit tests, 0 failures',
-  '30 instrumented tests passing together on Android 15 (API 35) x86_64',
+  '34 instrumented tests passing together on Android 15 (API 35) x86_64 with a virtual SD card volume',
+  'Browse storage: existing SD-card folder opened in the viewer and added to the library (2 Compose flows)',
   'Real FTS5 active through bundled SQLite 2.5.2',
   'End-to-end Google TTS: buffered Media3 + streaming with 52 precise ranges',
   'Real 11-page paper: 8 clean sections, title & citations excluded',

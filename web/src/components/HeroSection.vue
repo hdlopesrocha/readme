@@ -9,8 +9,8 @@ defineProps({
 
 const proof = [
   { value: '18', label: 'Gradle modules' },
-  { value: '17.2k', label: 'lines of Kotlin (main)' },
-  { value: '74 + 30', label: 'JVM + device tests' },
+  { value: '18.8k', label: 'lines of Kotlin (main)' },
+  { value: '74 + 34', label: 'JVM + device tests' },
   { value: '8 / 8', label: 'clean sections on a real paper' },
 ];
 </script>

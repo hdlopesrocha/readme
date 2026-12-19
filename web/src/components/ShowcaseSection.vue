@@ -17,8 +17,8 @@ const activeIndex = computed(() => screenshots.findIndex((s) => s.id === activeI
         <h2 class="section-title">Captured from the <em>signed release build.</em></h2>
         <p class="section-lead">
           Four screenshots taken on the Android 15 emulator running
-          <span class="mono showcase__mono">PDFReader-v1.0.4.apk</span>, reading an actual 11-page
-          two-column scientific paper after scanning a Storage Access Framework folder.
+          <span class="mono showcase__mono">PDFReader-v1.0.5.apk</span>, reading an actual 11-page
+          two-column scientific paper after scanning a Storage Access Framework folder (the Library capture also shows the v1.0.5 Browse storage entry point).
         </p>
       </div>
 

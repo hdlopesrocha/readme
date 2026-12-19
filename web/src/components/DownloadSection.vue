@@ -160,10 +160,12 @@ onMounted(() => {
               <li>
                 <span class="install__num mono">3</span>
                 <div>
-                  <b class="install__step-title">Grant a folder</b>
+                  <b class="install__step-title">Explore storage or grant a folder</b>
                   <p>
-                    In Library, tap <span class="install__inline">Add folder</span>, pick a folder
-                    in the system picker and tap Allow. PDFs stay where they are; thumbnails,
+                    In Library, tap <span class="install__inline">Browse storage</span> to explore
+                    existing folders on internal storage or an SD card (allow file access when asked),
+                    or tap <span class="install__inline">Add folder</span> to pick an individual
+                    folder in the system picker and tap Allow. PDFs stay where they are; thumbnails,
                     structure and search indexes are built on-device.
                   </p>
                 </div>
@@ -177,7 +179,8 @@ onMounted(() => {
               <li><CheckCircle2 :size="15" /> APK Signature Scheme v1 + v2 + v3 · RSA 4096 · zipalign · debuggable = false</li>
               <li><CheckCircle2 :size="15" /> Installed and launched on the Android 15 x86_64 emulator</li>
               <li><CheckCircle2 :size="15" /> Real 11-page paper rendered (page 1 of 11 · PDFium) with 8 clean sections</li>
-              <li><CheckCircle2 :size="15" /> 74 JVM tests + 30 instrumented tests passing</li>
+              <li><CheckCircle2 :size="15" /> 74 JVM tests + 34 instrumented tests passing</li>
+              <li><CheckCircle2 :size="15" /> Browse storage verified against a virtual SD card volume on Android 15</li>
               <li><CheckCircle2 :size="15" /> End-to-end Google TTS + Media3 playback, buffered and streaming</li>
             </ul>
           </div>
@@ -185,13 +188,13 @@ onMounted(() => {
           <figure class="download__preview">
             <img
               :src="asset('media/screens/library.webp')"
-              alt="PDF Reader library with the pdfreader SAF folder, Continue reading card and an 11-page paper"
+              alt="PDF Reader library with the Browse storage card, ReaderSample folder and an 11-page paper"
               width="720"
               height="1600"
               loading="lazy"
               decoding="async"
             />
-            <figcaption class="mono">REAL CAPTURE · SAF LIBRARY · CONTINUE READING · THUMBNAILS</figcaption>
+            <figcaption class="mono">REAL CAPTURE · LIBRARY · BROWSE STORAGE · THUMBNAILS</figcaption>
           </figure>
         </div>
       </div>

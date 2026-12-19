@@ -63,9 +63,9 @@ import { metrics, verification } from '../data/app.js';
             <small>0 failures · 10 test files</small>
           </div>
           <div class="verify__stat">
-            <b>30</b>
+            <b>34</b>
             <span class="mono">instrumented tests</span>
-            <small>pass together · 9 test classes</small>
+            <small>pass together · 11 test classes</small>
           </div>
           <div class="verify__stat">
             <b>0</b>
@@ -75,7 +75,7 @@ import { metrics, verification } from '../data/app.js';
           <div class="verify__stat">
             <b>3</b>
             <span class="mono">LaTeX reports</span>
-            <small>23 + 13 + 6 pages · compiled</small>
+            <small>25 + 14 + 6 pages · compiled</small>
           </div>
         </div>
       </div>

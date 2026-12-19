@@ -3,6 +3,7 @@ import {
   AudioLines,
   BookOpen,
   Bookmark,
+  FolderOpen,
   Languages,
   Layers,
   Monitor,
@@ -21,6 +22,7 @@ const icons = {
   languages: Languages,
   search: Search,
   bookmark: Bookmark,
+  folder: FolderOpen,
   shield: ShieldCheck,
 };
 </script>
