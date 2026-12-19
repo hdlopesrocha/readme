@@ -63,7 +63,7 @@ import { metrics, verification } from '../data/app.js';
             <small>0 failures · 10 test files</small>
           </div>
           <div class="verify__stat">
-            <b>29</b>
+            <b>30</b>
             <span class="mono">instrumented tests</span>
             <small>pass together · 9 test classes</small>
           </div>

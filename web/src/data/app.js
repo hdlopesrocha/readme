@@ -32,7 +32,7 @@ export const features = [
     icon: 'audio',
     title: 'Incremental text-to-speech',
     tag: 'Media3',
-    body: 'Phrase-safe paragraph and sentence chunks with a lossless speech → display → PDF character map: sentences stay whole so speech never breaks mid-phrase. Buffered playback through a Media3 MediaSessionService, or direct streaming with real onRangeStart word ranges, speed control, ±10 s seek, sleep timer, auto-continue and a foreground notification.',
+    body: 'A visible Read aloud button in the PDF viewer toolbar starts speech at the current page (and pauses/resumes active sessions). Phrase-safe paragraph and sentence chunks with a lossless speech → display → PDF character map: sentences stay whole so speech never breaks mid-phrase. Buffered playback through Media3 or direct streaming with real onRangeStart word ranges, speed control, ±10 s seek, sleep timer, auto-continue and a foreground notification.',
   },
   {
     icon: 'languages',
@@ -267,9 +267,9 @@ export const docs = [
 
 export const verification = [
   '74 JVM unit tests, 0 failures',
-  '29 instrumented tests passing together on Android 15 (API 35) x86_64',
+  '30 instrumented tests passing together on Android 15 (API 35) x86_64',
   'Real FTS5 active through bundled SQLite 2.5.2',
   'End-to-end Google TTS: buffered Media3 + streaming with 52 precise ranges',
   'Real 11-page paper: 8 clean sections, title & citations excluded',
-  '7 automated Compose viewer-flow tests (pinch zoom, page restore, TTS seek)',
+  '8 automated Compose viewer-flow tests (Read aloud toolbar, pinch zoom, page restore, TTS seek)',
 ];
