@@ -1,15 +1,15 @@
-# PDF Reader — v1.0.1 Release
+# PDF Reader — v1.0.2 Release
 
-**Tag:** `v1.0.1`
+**Tag:** `v1.0.2`
 **Package:** `com.pdfreader.app`
-**Version:** `1.0.1` (versionCode `2`)
+**Version:** `1.0.2` (versionCode `3`)
 **Min SDK:** 26 (Android 8.0) · **Target/Compile SDK:** 35 (Android 15)
 **Native ABIs:** arm64-v8a armeabi-v7a x86 x86_64
 **Build type:** Release, `debuggable=false`, signed with APK Signature Scheme v1 (JAR) + v2 + v3 and 4-byte zipaligned.
 
 **Web showcase:** https://hdlopesrocha.github.io/readme/
 **Source repository:** https://github.com/hdlopesrocha/readme
-**Release page:** https://github.com/hdlopesrocha/readme/releases/tag/v1.0.1
+**Release page:** https://github.com/hdlopesrocha/readme/releases/tag/v1.0.2
 
 ## What is PDF Reader?
 
@@ -38,6 +38,10 @@ no `INTERNET` permission.
   snippets, accent-insensitive history, automatic LIKE fallback.
 - **Annotations and bookmarks:** highlights, notes, page/passage/TTS bookmarks, reading
   progress, favourites and recents.
+- **Reading experience:** focal-point two-finger pinch zoom and pan in continuous, single-page
+  and two-page modes; the current page is saved when leaving or backgrounding the viewer and
+  restored on reopen; TTS can seek to the current PDF page from the viewer menu or TTS bar;
+  stable tile keys and page aspect ratios keep scrolling free of flicker.
 - **Architecture:** 18 Gradle modules, Clean Architecture + MVVM, Hilt, Room, DataStore, SAF,
   `PriorityProcessingCoordinator` (P0–P5, per-lane permits, bounded queues), WorkManager workers.
 
@@ -45,17 +49,17 @@ no `INTERNET` permission.
 
 | File | Purpose | Size | SHA-256 |
 |---|---|---|---|
-| `PDFReader-v1.0.1.apk` | Signed, zipaligned APK pinned to this release | 59856673 B (57.08 MB; 58454 KB) | `4f5935659ba38a26fb77480f119d7c42bf67b50524562b5a70d403db2e63f0f9` |
-| `PDFReader-latest.apk` | Byte-identical “latest” alias of the APK | 59856673 B (57.08 MB; 58454 KB) | `4f5935659ba38a26fb77480f119d7c42bf67b50524562b5a70d403db2e63f0f9` |
+| `PDFReader-v1.0.2.apk` | Signed, zipaligned APK pinned to this release | 59867300 B (57.09 MB; 58464 KB) | `7655d05e18869539d709834e0dbfb21988a13dc9aae8808787e839be1bfcc4a0` |
+| `PDFReader-latest.apk` | Byte-identical “latest” alias of the APK | 59867300 B (57.09 MB; 58464 KB) | `7655d05e18869539d709834e0dbfb21988a13dc9aae8808787e839be1bfcc4a0` |
 | `SHA256SUMS` | Machine-readable checksums | — | — |
 | `RELEASE_NOTES.md` | This file | — | — |
 
 ### Direct download URLs
 
-- Versioned APK: `https://github.com/hdlopesrocha/readme/releases/download/v1.0.1/PDFReader-v1.0.1.apk`
+- Versioned APK: `https://github.com/hdlopesrocha/readme/releases/download/v1.0.2/PDFReader-v1.0.2.apk`
 - Latest alias: `https://github.com/hdlopesrocha/readme/releases/latest/download/PDFReader-latest.apk`
-- Checksums: `https://github.com/hdlopesrocha/readme/releases/download/v1.0.1/SHA256SUMS`
-- Release notes: `https://github.com/hdlopesrocha/readme/releases/download/v1.0.1/RELEASE_NOTES.md`
+- Checksums: `https://github.com/hdlopesrocha/readme/releases/download/v1.0.2/SHA256SUMS`
+- Release notes: `https://github.com/hdlopesrocha/readme/releases/download/v1.0.2/RELEASE_NOTES.md`
 
 `https://github.com/hdlopesrocha/readme/releases/latest/download/PDFReader-latest.apk` always resolves
 to the newest published PDFReader-latest.apk asset.
@@ -74,12 +78,13 @@ to the newest published PDFReader-latest.apk asset.
 
 - `./scripts/publish_release.sh` → `:app:assembleRelease` succeeded; `apksigner verify`
   → Verifies (v1 with `--min-sdk-version 23`, v2, v3); `zipalign -c 4` → OK; manifest not
-  debuggable; version 1.0.1 (2); SDK 26/35; ABIs
+  debuggable; version 1.0.2 (3); SDK 26/35; ABIs
   arm64-v8a armeabi-v7a x86 x86_64; no `INTERNET` permission.
-- 66 JVM unit tests pass; 26 instrumented tests pass together on the Android 15 (API 35,
-  x86_64) emulator (database/FTS5, PDF engines, letter-spaced headings, OCR, Media3 playback,
-  end-to-end TTS buffered and streaming, benchmarks, Compose UI smoke and viewer flows,
-  optional real-paper verification).
+- 72 JVM unit tests pass (including six zoom/pan math tests); 29 instrumented tests pass
+  together on the Android 15 (API 35, x86_64) emulator (database/FTS5, PDF engines,
+  letter-spaced headings, OCR, Media3 playback, end-to-end TTS buffered and streaming,
+  benchmarks, Compose UI smoke and viewer flows — including two-finger pinch zoom, page
+  save/restore and TTS seek-to-page — plus optional real-paper verification).
 - LaTeX reports in `docs/`: architecture (23 pp), implementation (13 pp),
   performance (6 pp) compiled to PDF.
 

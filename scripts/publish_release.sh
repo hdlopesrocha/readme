@@ -138,6 +138,10 @@ no \`INTERNET\` permission.
   snippets, accent-insensitive history, automatic LIKE fallback.
 - **Annotations and bookmarks:** highlights, notes, page/passage/TTS bookmarks, reading
   progress, favourites and recents.
+- **Reading experience:** focal-point two-finger pinch zoom and pan in continuous, single-page
+  and two-page modes; the current page is saved when leaving or backgrounding the viewer and
+  restored on reopen; TTS can seek to the current PDF page from the viewer menu or TTS bar;
+  stable tile keys and page aspect ratios keep scrolling free of flicker.
 - **Architecture:** 18 Gradle modules, Clean Architecture + MVVM, Hilt, Room, DataStore, SAF,
   \`PriorityProcessingCoordinator\` (P0–P5, per-lane permits, bounded queues), WorkManager workers.
 
@@ -176,10 +180,11 @@ to the newest published ${APK_LATEST} asset.
   → Verifies (v1 with \`--min-sdk-version 23\`, v2, v3); \`zipalign -c 4\` → OK; manifest not
   debuggable; version ${VERSION} (${VERSION_CODE}); SDK ${MIN_SDK}/${TARGET_SDK}; ABIs
   ${NATIVE_CODE}; no \`INTERNET\` permission.
-- 66 JVM unit tests pass; 26 instrumented tests pass together on the Android 15 (API 35,
-  x86_64) emulator (database/FTS5, PDF engines, letter-spaced headings, OCR, Media3 playback,
-  end-to-end TTS buffered and streaming, benchmarks, Compose UI smoke and viewer flows,
-  optional real-paper verification).
+- 72 JVM unit tests pass (including six zoom/pan math tests); 29 instrumented tests pass
+  together on the Android 15 (API 35, x86_64) emulator (database/FTS5, PDF engines,
+  letter-spaced headings, OCR, Media3 playback, end-to-end TTS buffered and streaming,
+  benchmarks, Compose UI smoke and viewer flows — including two-finger pinch zoom, page
+  save/restore and TTS seek-to-page — plus optional real-paper verification).
 - LaTeX reports in \`docs/\`: architecture (23 pp), implementation (13 pp),
   performance (6 pp) compiled to PDF.
 
