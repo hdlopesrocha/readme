@@ -32,7 +32,7 @@ export const features = [
     icon: 'audio',
     title: 'Incremental text-to-speech',
     tag: 'Media3',
-    body: 'Paragraph and sentence chunks with a lossless speech → display → PDF character map. Buffered playback through a Media3 MediaSessionService, or direct streaming with real onRangeStart word ranges, speed control, ±10 s seek, sleep timer, auto-continue and a foreground notification.',
+    body: 'Phrase-safe paragraph and sentence chunks with a lossless speech → display → PDF character map: sentences stay whole so speech never breaks mid-phrase. Buffered playback through a Media3 MediaSessionService, or direct streaming with real onRangeStart word ranges, speed control, ±10 s seek, sleep timer, auto-continue and a foreground notification.',
   },
   {
     icon: 'languages',
@@ -120,7 +120,7 @@ export const speechPipeline = [
   {
     step: '02',
     title: 'Chunk & map',
-    body: 'Sentences are grouped into bounded chunks with a lossless character map back to display text and PDF block rectangles.',
+    body: 'Sentences are grouped into bounded chunks with a lossless character map back to display text and PDF block rectangles. Whole sentences are kept intact (up to 3,000 characters); long paragraphs split only between sentences and extreme sentences only at clause punctuation.',
   },
   {
     step: '03',
@@ -266,7 +266,7 @@ export const docs = [
 ];
 
 export const verification = [
-  '72 JVM unit tests, 0 failures',
+  '74 JVM unit tests, 0 failures',
   '29 instrumented tests passing together on Android 15 (API 35) x86_64',
   'Real FTS5 active through bundled SQLite 2.5.2',
   'End-to-end Google TTS: buffered Media3 + streaming with 52 precise ranges',

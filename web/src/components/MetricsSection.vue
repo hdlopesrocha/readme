@@ -58,7 +58,7 @@ import { metrics, verification } from '../data/app.js';
 
         <div class="verify__stats">
           <div class="verify__stat">
-            <b>72</b>
+            <b>74</b>
             <span class="mono">JVM unit tests</span>
             <small>0 failures · 10 test files</small>
           </div>
