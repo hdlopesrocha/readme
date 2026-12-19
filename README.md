@@ -48,7 +48,7 @@ cd web && npm ci && npm run build     # syncs screenshots/docs/release.json, bui
 - Pushing tag `v*` triggers `.github/workflows/release.yml`, which verifies the staged assets and creates/updates the GitHub Release with `PDFReader-v1.0.5.apk`, `PDFReader-latest.apk`, `SHA256SUMS` and `RELEASE_NOTES.md`.
 - Pushing `master` triggers `.github/workflows/pages.yml`, which builds `web/` and force-pushes `web/dist` to `gh-pages`; GitHub Pages serves it at <https://hdlopesrocha.github.io/readme/>.
 
-Screenshots captured from the signed release build on the emulator live in `docs/screenshots/web/` (library, viewer, paragraph action bar, table of contents).
+Screenshots captured from signed release builds on the emulator live in `docs/screenshots/web/` (library from v1.0.5, plus viewer, paragraph action bar and table of contents).
 
 ## Documentation (LaTeX, compiled to PDF under `docs/`)
 
