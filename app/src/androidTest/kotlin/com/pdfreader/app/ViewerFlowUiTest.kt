@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pinch
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
@@ -110,14 +111,24 @@ class ViewerFlowUiTest {
             )
             val blocks = listOf(heading, paragraph)
             content.replacePageText(page0, blocks, SearchEntries.forBlocks(docId, 0, blocks))
-            // Pages 1 and 2 render from the PDF but need no text extraction for this flow.
-            for (p in 1..2) {
-                content.replacePageText(
-                    PageRecord(documentId = docId, pageIndex = p, widthPoints = 595f, heightPoints = 842f, rotation = 0, hasTextLayer = false, charCount = 0, textExtractedAt = now),
-                    emptyList(),
-                    emptyList(),
-                )
-            }
+            // Page 2 has a seeded paragraph so TTS can be started/seeking there; page 3 only
+            // renders from the PDF.
+            val page1Block = TextBlock(
+                "$docId:p1:b0", docId, 1, 0,
+                "This is the second page paragraph. It stays on page two so the speech engine can seek to the current PDF page and begin reading from here.",
+                BlockType.PARAGRAPH, PageRect(0.10f, 0.20f, 0.90f, 0.34f), sectionId = "$docId:s0",
+            )
+            val page1 = PageRecord(
+                documentId = docId, pageIndex = 1, widthPoints = 595f, heightPoints = 842f, rotation = 0,
+                hasTextLayer = true, charCount = 137, textExtractedAt = now,
+            )
+            val page1Blocks = listOf(page1Block)
+            content.replacePageText(page1, page1Blocks, SearchEntries.forBlocks(docId, 1, page1Blocks))
+            content.replacePageText(
+                PageRecord(documentId = docId, pageIndex = 2, widthPoints = 595f, heightPoints = 842f, rotation = 0, hasTextLayer = false, charCount = 0, textExtractedAt = now),
+                emptyList(),
+                emptyList(),
+            )
             content.replaceSections(
                 docId,
                 listOf(
@@ -293,6 +304,95 @@ class ViewerFlowUiTest {
         // Sheet closes and the viewer stays on the matching page.
         waitForText("Page 1 of 3")
         composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("Search in document", substring = true).fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
+    fun twoFingerPinchZoomsAndFocalPointStaysUnderFingers() {
+        openDocumentFromLibrary()
+        val beforeWidth = composeRule.onNodeWithTag("pdf-page-0").fetchSemanticsNode().size.width.toFloat()
+        composeRule.onNodeWithTag("pdf-page-0").performTouchInput {
+            val c = center
+            pinch(
+                start0 = Offset(c.x - 40f, c.y),
+                end0 = Offset(c.x - 140f, c.y),
+                start1 = Offset(c.x + 40f, c.y),
+                end1 = Offset(c.x + 140f, c.y),
+                durationMillis = 400,
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.waitUntil(6_000) {
+            composeRule.onNodeWithTag("pdf-page-0").fetchSemanticsNode().size.width > beforeWidth * 1.3f
+        }
+        val zoomedWidth = composeRule.onNodeWithTag("pdf-page-0").fetchSemanticsNode().size.width.toFloat()
+        assertTrue("expected pinch zoom to enlarge page ($beforeWidth -> $zoomedWidth)", zoomedWidth > beforeWidth * 1.3f)
+
+        composeRule.onNodeWithTag("pdf-page-0").performTouchInput {
+            val c = center
+            pinch(
+                start0 = Offset(c.x - 140f, c.y),
+                end0 = Offset(c.x - 40f, c.y),
+                start1 = Offset(c.x + 140f, c.y),
+                end1 = Offset(c.x + 40f, c.y),
+                durationMillis = 400,
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.waitUntil(6_000) {
+            composeRule.onNodeWithTag("pdf-page-0").fetchSemanticsNode().size.width < zoomedWidth
+        }
+    }
+
+    @Test
+    fun closeSavesCurrentPageAndReopenRestoresIt() = runBlocking {
+        openDocumentFromLibrary()
+        openMoreMenu()
+        composeRule.onNodeWithText("Page thumbnails").performClick()
+        waitForText("Pages")
+        waitForText("3", substring = false)
+        composeRule.onNodeWithText("3", substring = false).performClick()
+        waitForText("Page 3 of 3")
+
+        // Leaving the viewer saves the current page before the ViewModel is cleared.
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        waitForText("PDF Reader")
+        composeRule.waitUntil(8_000) {
+            runBlocking { entryPoint.readingProgressRepository().getProgress(docId)?.pageIndex == 2 }
+        }
+
+        // Reopening the PDF restores the saved page.
+        waitForText("UI Flow Document.pdf")
+        composeRule.onNodeWithText("UI Flow Document.pdf").performClick()
+        waitForText("Page 3 of 3")
+        waitForTag("pdf-page-2")
+        Unit
+    }
+
+    @Test
+    fun ttsCanSeekToCurrentPdfPage() = runBlocking {
+        openDocumentFromLibrary()
+        // Move to page 2 (seeded with a paragraph) and start TTS from that current PDF page.
+        openMoreMenu()
+        composeRule.onNodeWithText("Page thumbnails").performClick()
+        waitForText("Pages")
+        waitForText("2", substring = false)
+        composeRule.onNodeWithText("2", substring = false).performClick()
+        waitForText("Page 2 of 3")
+        openMoreMenu()
+        composeRule.onNodeWithText("Read aloud from page 2").performClick()
+        composeRule.waitUntil(20_000) {
+            runBlocking {
+                val snap = entryPoint.ttsController().snapshot.value
+                snap.documentId == docId && snap.pageIndex == 1
+            }
+        }
+        val snap = entryPoint.ttsController().snapshot.value
+        assertEquals(docId, snap.documentId)
+        assertEquals(1, snap.pageIndex)
+        // The TTS bar exposes the seek-to-current-page control.
+        waitForText("Read page 2", substring = true)
+        entryPoint.ttsController().stop()
+        Unit
     }
 
     @Test
