@@ -15,10 +15,13 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
@@ -358,6 +361,20 @@ class ViewerFlowUiTest {
         assertEquals(0, snap.pageIndex)
         // The mini player appears once the session is active.
         waitForText("Read page 1", substring = true)
+        // Regression check: the TTS bottom bar (including the "Read page N" button) must be
+        // inset above the system navigation bar when the activity draws edge-to-edge.
+        composeRule.waitForIdle()
+        val rootBottom = composeRule.onRoot().fetchSemanticsNode().boundsInRoot.bottom
+        val buttonBottom = composeRule.onNodeWithContentDescription("Seek TTS to page 1")
+            .fetchSemanticsNode().boundsInRoot.bottom
+        val navBarBottom = ViewCompat.getRootWindowInsets(composeRule.activity.window.decorView)
+            ?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+        if (navBarBottom > 0) {
+            assertTrue(
+                "Read page button overlaps the navigation bar (button bottom=$buttonBottom, root bottom=$rootBottom, nav inset=$navBarBottom)",
+                buttonBottom <= rootBottom - navBarBottom + 1f,
+            )
+        }
         entryPoint.ttsController().stop()
         Unit
     }
