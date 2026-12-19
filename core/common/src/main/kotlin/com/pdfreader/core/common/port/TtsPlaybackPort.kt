@@ -58,6 +58,7 @@ interface TtsPlaybackPort {
     val highlight: StateFlow<TtsHighlight?>
 
     fun play(documentId: String, pageIndex: Int = 0)
+    fun seekToPage(documentId: String, pageIndex: Int)
     fun playFromBlock(documentId: String, pageIndex: Int, blockId: String)
     fun pause()
     fun resume()

@@ -60,6 +60,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -133,11 +134,17 @@ class ViewerViewModel @Inject constructor(
     private var searchJob: Job? = null
     private var prefsInitialised = false
     private val releaseScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    // Conflated channel consumed by releaseScope so the last visited page is written even when
+    // the ViewModel is cleared immediately after leaving the viewer (viewModelScope is cancelled).
+    private val progressUpdates = Channel<Int>(Channel.CONFLATED)
 
     fun currentHandle(): PdfHandle? = handle
 
     init {
         coordinator.setActivity(UserActivity.VIEWING_PAGE)
+        releaseScope.launch {
+            for (page in progressUpdates) persistProgress(page)
+        }
         observeData()
         viewModelScope.launch { openDocument() }
         queryArg?.let { q ->
@@ -312,9 +319,14 @@ class ViewerViewModel @Inject constructor(
         viewModelScope.launch {
             ensurePageInfo(page)
             ensurePageBlocks(page)
-            persistProgress(page)
         }
+        progressUpdates.trySend(page)
         prefetchAround(page)
+    }
+
+    /** Queues a save of the current page. Survives ViewModel clearing and process backgrounding. */
+    fun saveProgressNow() {
+        progressUpdates.trySend(currentPage)
     }
 
     private suspend fun persistProgress(page: Int) {
@@ -555,7 +567,8 @@ class ViewerViewModel @Inject constructor(
         tts.playFromBlock(documentId, page, block.id)
     }
 
-    fun playFromCurrentPage() = tts.play(documentId, currentPage)
+    fun playFromCurrentPage() = ttsSeekToCurrentPage()
+    fun ttsSeekToCurrentPage(page: Int = currentPage) = tts.seekToPage(documentId, page)
     fun ttsTogglePlayPause() = tts.togglePlayPause()
     fun ttsPause() = tts.pause()
     fun ttsResume() = tts.resume()
@@ -608,12 +621,13 @@ class ViewerViewModel @Inject constructor(
     /** Called from DisposableEffect when the viewer leaves composition. */
     fun onLeaving() {
         prefetchJob?.cancel()
-        val page = currentPage
-        viewModelScope.launch { persistProgress(page) }
+        saveProgressNow()
         coordinator.setActivity(if (tts.snapshot.value.isActive) UserActivity.TTS_PLAYBACK else UserActivity.IDLE)
     }
 
     override fun onCleared() {
+        saveProgressNow()
+        progressUpdates.close()
         handle?.let { h -> releaseScope.launch { runCatching { sessionManager.release(h) } } }
         handle = null
         coordinator.setActivity(if (tts.snapshot.value.isActive) UserActivity.TTS_PLAYBACK else UserActivity.IDLE)

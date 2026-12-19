@@ -6,12 +6,17 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.rememberScrollableState
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -85,8 +91,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -115,9 +124,13 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pdfreader.core.common.model.Annotation
 import com.pdfreader.core.common.model.AnnotationType
@@ -159,6 +172,18 @@ import kotlin.math.roundToInt
 
 private fun quantize(value: Float): Float = (kotlin.math.round(value * 20f) / 20f).coerceIn(0f, 1f)
 
+/**
+ * Aspect ratio (height / width) for [page]. Uses the already-measured aspect of the current
+ * or any other loaded page as fallback so freshly composed pages do not change height (and
+ * jump the scroll position) when their own page info arrives.
+ */
+private fun ViewerUiState.aspectFor(page: Int): Float {
+    pageInfos[page]?.aspectRatio?.let { return it.coerceIn(0.2f, 8f) }
+    pageInfos[currentPage]?.aspectRatio?.let { return it.coerceIn(0.2f, 8f) }
+    pageInfos.values.firstOrNull()?.aspectRatio?.let { return it.coerceIn(0.2f, 8f) }
+    return 1.414f
+}
+
 private fun HighlightColor.toColor(): Color = when (this) {
     HighlightColor.YELLOW -> Color(0xFFFFD54F)
     HighlightColor.GREEN -> Color(0xFF66BB6A)
@@ -175,8 +200,16 @@ fun ViewerRoute(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val tts by viewModel.ttsSnapshot.collectAsStateWithLifecycle()
     val highlight by viewModel.ttsHighlight.collectAsStateWithLifecycle()
-    DisposableEffect(viewModel) {
-        onDispose { viewModel.onLeaving() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(viewModel, lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) viewModel.saveProgressNow()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            viewModel.onLeaving()
+        }
     }
     ViewerScreen(state = state, tts = tts, highlight = highlight, viewModel = viewModel, onBack = onBack, onOpenPlayer = onOpenPlayer)
 }
@@ -298,6 +331,13 @@ fun ViewerScreen(
                                 onClick = { viewModel.fitPage(viewportPx.width.toFloat(), viewportPx.height.toFloat()); showMore = false },
                             )
                             HorizontalDivider()
+                            MenuLabel("Speech")
+                            DropdownMenuItem(
+                                text = { Text("Read aloud from page ${state.currentPage + 1}") },
+                                leadingIcon = { Icon(Icons.Filled.PlayArrow, contentDescription = null) },
+                                onClick = { viewModel.ttsSeekToCurrentPage(); showMore = false },
+                            )
+                            HorizontalDivider()
                             MenuLabel("Page appearance")
                             ReaderTheme.entries.forEach { theme ->
                                 DropdownMenuItem(
@@ -335,6 +375,8 @@ fun ViewerScreen(
                     ViewerTtsBar(
                         tts = tts,
                         highlight = highlight,
+                        currentPage = state.currentPage,
+                        onSeekToPage = { viewModel.ttsSeekToCurrentPage() },
                         onToggle = { viewModel.ttsTogglePlayPause() },
                         onStop = { viewModel.ttsStop() },
                         onPrevious = { viewModel.ttsPreviousChunk() },
@@ -506,8 +548,8 @@ private fun ContinuousViewer(
 ) {
     val density = LocalDensity.current
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = state.currentPage.coerceAtLeast(0))
-    val hScroll = rememberScrollState()
-    var viewport by remember { mutableStateOf(IntSize.Zero) }
+    val viewportState = remember { mutableStateOf(IntSize.Zero) }
+    val panXState = remember { mutableFloatStateOf(0f) }
     val background = ReaderColorFilters.backgroundFor(resolvedReader)
     val zoom = state.zoom
     val highlightForDoc = highlight?.takeIf { it.documentId == state.document?.id }
@@ -534,79 +576,166 @@ private fun ContinuousViewer(
         }
     }
 
+    val viewport = viewportState.value
     val viewportWidthPx = viewport.width
     val viewportHeightPx = viewport.height
     val pageWidthPx = (viewportWidthPx * zoom).toInt().coerceAtLeast(1)
+    val maxPanX = ((pageWidthPx - viewportWidthPx).coerceAtLeast(0)) / 2f
+
+    LaunchedEffect(zoom, viewportWidthPx) {
+        if (viewportWidthPx > 0) {
+            val maxPan = ((viewportWidthPx * zoom - viewportWidthPx).coerceAtLeast(0f)) / 2f
+            panXState.floatValue = panXState.floatValue.coerceIn(-maxPan, maxPan)
+        }
+    }
+
+    // Horizontal single-finger scrolling with live bounds derived from the current zoom.
+    val horizontalScrollState = rememberScrollableState { delta ->
+        val vpW = viewportState.value.width.toFloat()
+        val currentZoom = viewModel.state.value.zoom
+        val maxPan = ((vpW * currentZoom - vpW).coerceAtLeast(0f)) / 2f
+        val old = panXState.floatValue.coerceIn(-maxPan, maxPan)
+        val next = (old - delta).coerceIn(-maxPan, maxPan)
+        panXState.floatValue = next
+        old - next
+    }
+    val flingBehavior = ScrollableDefaults.flingBehavior()
+
+    val zoomPanModifier = rememberZoomPanModifier(allowSingleFingerPan = false) { zoomFactor, pan, centroid ->
+        val vp = viewportState.value
+        if (vp.width > 0 && vp.height > 0) {
+            val vpW = vp.width.toFloat()
+            val oldZoom = viewModel.state.value.zoom
+            val newZoom = (oldZoom * zoomFactor).coerceIn(0.4f, 5f)
+            val appliedFactor = if (oldZoom > 0f) newZoom / oldZoom else 1f
+            val oldPageW = vpW * oldZoom
+            val newPageW = vpW * newZoom
+
+            // Keep the content point under the fingers anchored horizontally.
+            val oldMaxPan = ((oldPageW - vpW) / 2f).coerceAtLeast(0f)
+            val oldPan = panXState.floatValue.coerceIn(-oldMaxPan, oldMaxPan)
+            val oldLeft = (vpW - oldPageW) / 2f + oldPan
+            val nx = if (oldPageW > 0f) ((centroid.x - oldLeft) / oldPageW).coerceIn(0f, 1f) else 0f
+            val newMaxPan = ((newPageW - vpW) / 2f).coerceAtLeast(0f)
+            val desiredLeft = centroid.x + pan.x - nx * newPageW
+            panXState.floatValue = if (newMaxPan > 0f) {
+                (desiredLeft - (vpW - newPageW) / 2f).coerceIn(-newMaxPan, newMaxPan)
+            } else {
+                0f
+            }
+            viewModel.setZoom(newZoom)
+
+            // Keep the content point under the fingers anchored vertically too. LazyColumn lays
+            // pages out at the new width, so request the scroll position that puts the anchor
+            // item back under the moved centroid.
+            if (appliedFactor != 1f || pan.y != 0f) {
+                val visibleItems = listState.layoutInfo.visibleItemsInfo
+                if (visibleItems.isNotEmpty()) {
+                    val cy = centroid.y
+                    val anchor = visibleItems.firstOrNull { cy >= it.offset && cy < it.offset + it.size }
+                        ?: visibleItems.minByOrNull { item -> abs(item.offset + item.size / 2f - cy) }
+                    if (anchor != null && anchor.size > 0) {
+                        val fraction = ((cy - anchor.offset) / anchor.size).coerceIn(0f, 1f)
+                        val newAnchorSize = anchor.size * appliedFactor
+                        val desiredTop = cy + pan.y - fraction * newAnchorSize
+                        val firstIndex = listState.firstVisibleItemIndex
+                        val firstInfo = visibleItems.firstOrNull { it.index == firstIndex } ?: visibleItems.first()
+                        // For the first visible item: placement offset = -scrollOffset + shift.
+                        val shift = firstInfo.offset + listState.firstVisibleItemScrollOffset
+                        val targetScroll = (shift - desiredTop).roundToInt()
+                        if (anchor.index != firstIndex || targetScroll != listState.firstVisibleItemScrollOffset) {
+                            listState.requestScrollToItem(anchor.index, targetScroll)
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     Box(
         Modifier
             .fillMaxSize()
             .background(background)
-            .onSizeChanged { viewport = it; onViewportSize(it) }
-            .pinchToZoom { factor -> viewModel.zoomBy(factor) },
+            .clipToBounds()
+            .onSizeChanged { viewportState.value = it; onViewportSize(it) }
+            .then(zoomPanModifier)
+            .scrollable(
+                state = horizontalScrollState,
+                orientation = Orientation.Horizontal,
+                flingBehavior = flingBehavior,
+            ),
     ) {
         if (viewportWidthPx > 0 && viewportHeightPx > 0) {
             val level = TileLevel.forDisplayWidth(pageWidthPx)
             val pageWidthDp = with(density) { pageWidthPx.toDp() }
-            Box(Modifier.fillMaxSize().horizontalScroll(hScroll)) {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.width(pageWidthDp).fillMaxHeight(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    // Generous bottom padding lets the last pages scroll up to the top of the
-                    // viewport, so jumpToPage(lastPage) aligns the target page and the current
-                    // page indicator shows the requested page.
-                    contentPadding = PaddingValues(
-                        top = 8.dp,
-                        bottom = with(density) { (viewportHeightPx * 0.75f).toDp() },
-                    ),
-                ) {
-                    items(state.pageCount, key = { it }) { page ->
-                        val aspect = state.pageInfos[page]?.aspectRatio ?: 1.414f
-                        val visible by remember(page, aspect, viewportWidthPx, viewportHeightPx, zoom) {
-                            derivedStateOf {
-                                val info = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == page }
-                                val size = info?.size ?: 0
-                                val y0: Float
-                                val y1: Float
-                                if (info != null && size > 0) {
-                                    val top = (-info.offset).coerceIn(0, size).toFloat() / size
-                                    val bottom = (-info.offset + viewportHeightPx).coerceIn(0, size).toFloat() / size
-                                    y0 = top
-                                    y1 = bottom.coerceAtLeast(top + 0.02f).coerceAtMost(1f)
-                                } else {
-                                    y0 = 0f
-                                    y1 = 1f
-                                }
-                                val pagePx = (viewportWidthPx * zoom).coerceAtLeast(1f)
-                                val x0 = (hScroll.value / pagePx).coerceIn(0f, 1f)
-                                val x1 = ((hScroll.value + viewportWidthPx) / pagePx).coerceIn(0f, 1f)
-                                PageRect(quantize(x0), quantize(y0), quantize(x1).coerceAtLeast(quantize(x0) + 0.04f).coerceAtMost(1f), quantize(y1))
-                            }
-                        }
-                        LaunchedEffect(page, aspect) {
-                            viewModel.ensurePageInfo(page)
-                            viewModel.ensurePageBlocks(page)
-                        }
-                        PageSurface(
-                            page = page,
-                            aspect = aspect,
-                            tileLevel = level,
-                            visible = visible,
-                            handle = handle,
-                            tileController = viewModel.tileController,
-                            state = state,
-                            colorFilter = colorFilter,
-                            annotationMode = annotationMode,
-                            annotationColor = annotationColor,
-                            highlight = highlightForDoc,
-                            onTap = { x, y -> viewModel.onPageTap(page, x, y) },
-                            onDoubleTap = { viewModel.toggleDoubleTapZoom() },
-                            onAddHighlight = { rect -> viewModel.addHighlight(page, listOf(rect), annotationColor) },
-                            modifier = Modifier.width(pageWidthDp),
-                        )
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .offset {
+                        val pan = panXState.floatValue.coerceIn(-maxPanX, maxPanX)
+                        IntOffset(((viewportWidthPx - pageWidthPx) / 2f + pan).roundToInt(), 0)
                     }
+                    // requiredWidth, not width: the zoomed page column is wider than the viewport
+                    // and a regular width modifier would be clamped to the parent's max width.
+                    .requiredWidth(pageWidthDp)
+                    .fillMaxHeight(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                // Generous bottom padding lets the last pages scroll up to the top of the
+                // viewport, so jumpToPage(lastPage) aligns the target page and the current
+                // page indicator shows the requested page.
+                contentPadding = PaddingValues(
+                    top = 8.dp,
+                    bottom = with(density) { (viewportHeightPx * 0.75f).toDp() },
+                ),
+            ) {
+                items(state.pageCount, key = { it }) { page ->
+                    val aspect = state.aspectFor(page)
+                    val visible by remember(page, aspect, viewportWidthPx, viewportHeightPx, zoom) {
+                        derivedStateOf {
+                            val info = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == page }
+                            val size = info?.size ?: 0
+                            val y0: Float
+                            val y1: Float
+                            if (info != null && size > 0) {
+                                val top = (-info.offset).coerceIn(0, size).toFloat() / size
+                                val bottom = (-info.offset + viewportHeightPx).coerceIn(0, size).toFloat() / size
+                                y0 = top
+                                y1 = bottom.coerceAtLeast(top + 0.02f).coerceAtMost(1f)
+                            } else {
+                                y0 = 0f
+                                y1 = 1f
+                            }
+                            val pagePx = (viewportWidthPx * zoom).coerceAtLeast(1f)
+                            val maxPan = ((pagePx - viewportWidthPx) / 2f).coerceAtLeast(0f)
+                            val pan = panXState.floatValue.coerceIn(-maxPan, maxPan)
+                            val left = (viewportWidthPx - pagePx) / 2f + pan
+                            val x0 = (-left / pagePx).coerceIn(0f, 1f)
+                            val x1 = ((-left + viewportWidthPx) / pagePx).coerceIn(x0, 1f)
+                            PageRect(quantize(x0), quantize(y0), quantize(x1).coerceAtLeast(quantize(x0) + 0.04f).coerceAtMost(1f), quantize(y1))
+                        }
+                    }
+                    LaunchedEffect(page, aspect) {
+                        viewModel.ensurePageInfo(page)
+                        viewModel.ensurePageBlocks(page)
+                    }
+                    PageSurface(
+                        page = page,
+                        aspect = aspect,
+                        tileLevel = level,
+                        visible = visible,
+                        handle = handle,
+                        tileController = viewModel.tileController,
+                        state = state,
+                        colorFilter = colorFilter,
+                        annotationMode = annotationMode,
+                        annotationColor = annotationColor,
+                        highlight = highlightForDoc,
+                        onTap = { x, y -> viewModel.onPageTap(page, x, y) },
+                        onDoubleTap = { viewModel.toggleDoubleTapZoom() },
+                        onAddHighlight = { rect -> viewModel.addHighlight(page, listOf(rect), annotationColor) },
+                        modifier = Modifier.width(pageWidthDp),
+                    )
                 }
             }
         }
@@ -649,7 +778,8 @@ private fun SinglePageViewer(
 ) {
     val density = LocalDensity.current
     val pagerState = rememberPagerState(initialPage = state.currentPage.coerceIn(0, (state.pageCount - 1).coerceAtLeast(0)), pageCount = { state.pageCount })
-    var offset by remember { mutableStateOf(Offset.Zero) }
+    val offsetState = remember { mutableStateOf(Offset.Zero) }
+    val containerState = remember { mutableStateOf(IntSize.Zero) }
     val zoom = state.zoom
     val background = ReaderColorFilters.backgroundFor(resolvedReader)
     val highlightForDoc = highlight?.takeIf { it.documentId == state.document?.id }
@@ -662,7 +792,6 @@ private fun SinglePageViewer(
             if (page in 0 until state.pageCount) viewModel.onPageChanged(page)
         }
     }
-    LaunchedEffect(pagerState.currentPage) { offset = Offset.Zero }
     LaunchedEffect(highlightForDoc?.pageIndex, highlightForDoc?.chunkId, state.followPlayback) {
         val page = highlightForDoc?.pageIndex ?: return@LaunchedEffect
         if (state.followPlayback && page in 0 until state.pageCount && pagerState.currentPage != page) {
@@ -674,17 +803,53 @@ private fun SinglePageViewer(
             if (!scrolling && page in 0 until state.pageCount) viewModel.onManualScrollAway(page)
         }
     }
+    LaunchedEffect(pagerState.currentPage) { offsetState.value = Offset.Zero }
+
+    fun basePageSize(): Size {
+        val cw = containerState.value.width.toFloat()
+        val ch = containerState.value.height.toFloat()
+        if (cw <= 0f || ch <= 0f) return Size.Zero
+        val aspect = viewModel.state.value.aspectFor(pagerState.currentPage)
+        val pageW = min(cw, ch / aspect)
+        return Size(pageW, pageW * aspect)
+    }
+
+    LaunchedEffect(zoom, containerState.value) {
+        val vp = containerState.value
+        if (vp.width > 0 && vp.height > 0) {
+            offsetState.value = if (zoom <= 1.01f) {
+                Offset.Zero
+            } else {
+                clampOffset(offsetState.value, zoom, basePageSize(), Size(vp.width.toFloat(), vp.height.toFloat()))
+            }
+        }
+    }
+
+    val zoomPanModifier = rememberZoomPanModifier(allowSingleFingerPan = zoom > 1.01f) { zoomFactor, pan, centroid ->
+        val vp = containerState.value
+        if (vp.width > 0 && vp.height > 0) {
+            val result = applyZoomPan(
+                zoom = viewModel.state.value.zoom,
+                offset = offsetState.value,
+                contentSize = basePageSize(),
+                viewportSize = Size(vp.width.toFloat(), vp.height.toFloat()),
+                zoomFactor = zoomFactor,
+                pan = pan,
+                centroid = centroid,
+                minZoom = 0.4f,
+                maxZoom = 5f,
+            )
+            viewModel.setZoom(result.zoom)
+            offsetState.value = result.offset
+        }
+    }
 
     Box(
         Modifier
             .fillMaxSize()
             .background(background)
-            .onSizeChanged { onViewportSize(it) }
-            .zoomedPageGestures(
-                zoomed = zoom > 1.01f,
-                onZoom = { factor -> viewModel.zoomBy(factor) },
-                onPan = { pan -> offset += pan },
-            ),
+            .onSizeChanged { containerState.value = it; onViewportSize(it) }
+            .then(zoomPanModifier),
     ) {
         HorizontalPager(
             state = pagerState,
@@ -692,7 +857,7 @@ private fun SinglePageViewer(
             beyondViewportPageCount = 1,
             key = { it },
         ) { page ->
-            val aspect = state.pageInfos[page]?.aspectRatio ?: 1.414f
+            val aspect = state.aspectFor(page)
             LaunchedEffect(page, aspect) {
                 viewModel.ensurePageInfo(page)
                 viewModel.ensurePageBlocks(page)
@@ -710,11 +875,19 @@ private fun SinglePageViewer(
                             .graphicsLayer {
                                 scaleX = zoom
                                 scaleY = zoom
-                                val pageHeightPx = baseWidthPx * aspect
-                                val maxX = (baseWidthPx * (zoom - 1f)) / 2f
-                                val maxY = (pageHeightPx * (zoom - 1f)) / 2f
-                                translationX = offset.x.coerceIn(-maxX, maxX)
-                                translationY = offset.y.coerceIn(-maxY, maxY)
+                                val vp = containerState.value
+                                val clamped = if (vp.width > 0 && vp.height > 0) {
+                                    clampOffset(
+                                        offsetState.value,
+                                        zoom,
+                                        Size(size.width, size.height),
+                                        Size(vp.width.toFloat(), vp.height.toFloat()),
+                                    )
+                                } else {
+                                    Offset.Zero
+                                }
+                                translationX = clamped.x
+                                translationY = clamped.y
                             }
                             .width(pageW)
                             .height(pageH),
@@ -760,8 +933,11 @@ private fun TwoPageViewer(
     val density = LocalDensity.current
     val background = ReaderColorFilters.backgroundFor(resolvedReader)
     val highlightForDoc = highlight?.takeIf { it.documentId == state.document?.id }
+    val offsetState = remember { mutableStateOf(Offset.Zero) }
+    val containerState = remember { mutableStateOf(IntSize.Zero) }
+    val zoom = state.zoom
 
-    BoxWithConstraints(Modifier.fillMaxSize().onSizeChanged { onViewportSize(it) }) {
+    BoxWithConstraints(Modifier.fillMaxSize().onSizeChanged { containerState.value = it; onViewportSize(it) }) {
         val wideEnough = maxWidth >= 600.dp
         if (!wideEnough && !state.forceTwoPage) {
             Box(Modifier.fillMaxSize()) {
@@ -794,9 +970,7 @@ private fun TwoPageViewer(
         }
         fun spreadOfPage(page: Int): Int = if (page <= 0) 0 else (page + 1) / 2
         val pagerState = rememberPagerState(initialPage = spreadOfPage(state.currentPage).coerceIn(0, (spreads.size - 1).coerceAtLeast(0)), pageCount = { spreads.size })
-        var bookZoom by remember { mutableStateOf(1f) }
-        var bookOffset by remember { mutableStateOf(Offset.Zero) }
-        LaunchedEffect(pagerState.currentPage) { bookZoom = 1f; bookOffset = Offset.Zero }
+        LaunchedEffect(pagerState.currentPage) { offsetState.value = Offset.Zero }
         LaunchedEffect(viewModel) {
             viewModel.jumpEvents.collect { page -> if (spreads.isNotEmpty()) pagerState.animateScrollToPage(spreadOfPage(page).coerceIn(0, spreads.lastIndex)) }
         }
@@ -812,39 +986,92 @@ private fun TwoPageViewer(
             if (state.followPlayback && spreads.isNotEmpty() && pagerState.currentPage != target) pagerState.animateScrollToPage(target)
         }
 
+        val gap = 6.dp
+        val gapPx = with(density) { gap.toPx() }
+        val marginHpx = with(density) { 24.dp.toPx() }
+        val marginVpx = with(density) { 16.dp.toPx() }
+        fun spreadContentSize(): Size {
+            val cw = containerState.value.width.toFloat()
+            val ch = containerState.value.height.toFloat()
+            if (cw <= 0f || ch <= 0f) return Size.Zero
+            val pages = spreads.getOrNull(pagerState.currentPage).orEmpty()
+            if (pages.isEmpty()) return Size.Zero
+            val aspects = pages.map { viewModel.state.value.aspectFor(it) }
+            val availW = (cw - marginHpx).coerceAtLeast(1f)
+            val availH = (ch - marginVpx).coerceAtLeast(1f)
+            val widthUnits = aspects.sumOf { (1f / it).toDouble() }.toFloat().coerceAtLeast(0.01f)
+            val pageHeight = minOf(availH, availW / widthUnits)
+            val totalWidth = aspects.sumOf { (pageHeight / it).toDouble() }.toFloat() + gapPx * (pages.size - 1).coerceAtLeast(0)
+            return Size(totalWidth, pageHeight)
+        }
+
+        LaunchedEffect(zoom, containerState.value) {
+            val vp = containerState.value
+            if (vp.width > 0 && vp.height > 0) {
+                offsetState.value = if (zoom <= 1.01f) {
+                    Offset.Zero
+                } else {
+                    clampOffset(offsetState.value, zoom, spreadContentSize(), Size(vp.width.toFloat(), vp.height.toFloat()))
+                }
+            }
+        }
+
+        val zoomPanModifier = rememberZoomPanModifier(allowSingleFingerPan = zoom > 1.01f) { zoomFactor, pan, centroid ->
+            val vp = containerState.value
+            if (vp.width > 0 && vp.height > 0) {
+                val result = applyZoomPan(
+                    zoom = viewModel.state.value.zoom,
+                    offset = offsetState.value,
+                    contentSize = spreadContentSize(),
+                    viewportSize = Size(vp.width.toFloat(), vp.height.toFloat()),
+                    zoomFactor = zoomFactor,
+                    pan = pan,
+                    centroid = centroid,
+                    minZoom = 0.4f,
+                    maxZoom = 5f,
+                )
+                viewModel.setZoom(result.zoom)
+                offsetState.value = result.offset
+            }
+        }
+
         HorizontalPager(
             state = pagerState,
             modifier = Modifier
                 .fillMaxSize()
                 .background(background)
-                .zoomedPageGestures(
-                    zoomed = bookZoom > 1.01f,
-                    onZoom = { factor -> bookZoom = (bookZoom * factor).coerceIn(1f, 3f); if (bookZoom <= 1.01f) bookOffset = Offset.Zero },
-                    onPan = { pan -> bookOffset += pan },
-                ),
+                .then(zoomPanModifier),
             key = { it },
         ) { spreadIndex ->
             val pages = spreads.getOrNull(spreadIndex).orEmpty()
             BoxWithConstraints(Modifier.fillMaxSize()) {
-                val gap = 6.dp
                 val availW = maxWidth - 24.dp
                 val availH = maxHeight - 16.dp
-                val aspects = pages.map { state.pageInfos[it]?.aspectRatio ?: 1.414f }
+                val aspects = pages.map { state.aspectFor(it) }
                 val widthUnitsPerHeight = aspects.sumOf { (1f / it).toDouble() }.toFloat().coerceAtLeast(0.01f)
                 val pageH = minOf(availH, availW / widthUnitsPerHeight)
                 val widths = aspects.map { pageH / it }
+                val contentWpx = with(density) { (widths.fold(0.dp) { acc, w -> acc + w } + gap * (pages.size - 1).coerceAtLeast(0)).toPx() }
+                val contentHpx = with(density) { pageH.toPx() }
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Row(
                         modifier = Modifier
                             .graphicsLayer {
-                                scaleX = bookZoom
-                                scaleY = bookZoom
-                                val contentW = with(density) { widths.fold(0.dp) { acc, w -> acc + w }.toPx() } + with(density) { (gap * (pages.size - 1).coerceAtLeast(0)).toPx() }
-                                val contentH = with(density) { pageH.toPx() }
-                                val maxX = (contentW * (bookZoom - 1f)) / 2f
-                                val maxY = (contentH * (bookZoom - 1f)) / 2f
-                                translationX = bookOffset.x.coerceIn(-maxX, maxX)
-                                translationY = bookOffset.y.coerceIn(-maxY, maxY)
+                                scaleX = zoom
+                                scaleY = zoom
+                                val vp = containerState.value
+                                val clamped = if (vp.width > 0 && vp.height > 0) {
+                                    clampOffset(
+                                        offsetState.value,
+                                        zoom,
+                                        Size(contentWpx, contentHpx),
+                                        Size(vp.width.toFloat(), vp.height.toFloat()),
+                                    )
+                                } else {
+                                    Offset.Zero
+                                }
+                                translationX = clamped.x
+                                translationY = clamped.y
                             },
                         horizontalArrangement = Arrangement.spacedBy(gap),
                         verticalAlignment = Alignment.CenterVertically,
@@ -859,7 +1086,7 @@ private fun TwoPageViewer(
                             PageSurface(
                                 page = page,
                                 aspect = aspect,
-                                tileLevel = TileLevel.forDisplayWidth((baseWidthPx * bookZoom).toInt().coerceAtLeast(1)),
+                                tileLevel = TileLevel.forDisplayWidth((baseWidthPx * zoom).toInt().coerceAtLeast(1)),
                                 visible = PageRect.FULL,
                                 handle = handle,
                                 tileController = viewModel.tileController,
@@ -869,7 +1096,7 @@ private fun TwoPageViewer(
                                 annotationColor = annotationColor,
                                 highlight = highlightForDoc,
                                 onTap = { x, y -> viewModel.onPageTap(page, x, y) },
-                                onDoubleTap = { bookZoom = if (bookZoom > 1.05f) 1f else 1.75f; if (bookZoom <= 1.01f) bookOffset = Offset.Zero },
+                                onDoubleTap = { viewModel.toggleDoubleTapZoom() },
                                 onAddHighlight = { rect -> viewModel.addHighlight(page, listOf(rect), annotationColor) },
                                 modifier = Modifier.width(widths[index]).height(pageH),
                             )
@@ -926,13 +1153,18 @@ private fun PageSurface(
         val w = maxWidth
         val h = maxHeight
         for (tile in tiles) {
-            val region = tile.region
-            Box(
-                Modifier
-                    .offset(x = w * region.left, y = h * region.top)
-                    .size(width = w * region.width, height = h * region.height),
-            ) {
-                TileImage(handle, tile, tileController, Priority.P0, TileTier.VISIBLE, colorFilter)
+            // Stable key per tile: visibleTiles returns tiles ordered by distance from the
+            // visible centre, so without a key a reorder would reset every TileImage's
+            // remembered bitmap and restart its load, causing white flicker while scrolling.
+            key(tile.key) {
+                val region = tile.region
+                Box(
+                    Modifier
+                        .offset(x = w * region.left, y = h * region.top)
+                        .size(width = w * region.width, height = h * region.height),
+                ) {
+                    TileImage(handle, tile, tileController, Priority.P0, TileTier.VISIBLE, colorFilter)
+                }
             }
         }
         // Overlays: annotations, search highlights, TTS highlight, drag preview.
@@ -1073,46 +1305,51 @@ private fun TileImage(
 
 // -------------------------------------------------------------------- gestures
 
-private fun Modifier.pinchToZoom(onZoom: (Float) -> Unit): Modifier = pointerInput(Unit) {
-    awaitEachGesture {
-        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        do {
-            val event = awaitPointerEvent(PointerEventPass.Initial)
-            if (event.changes.count { it.pressed } >= 2) {
-                val zoomChange = event.calculateZoom()
-                if (zoomChange != 1f && zoomChange.isFinite()) {
-                    onZoom(zoomChange)
-                    event.changes.forEach { if (it.pressed) it.consume() }
+/**
+ * Multi-touch pinch/pan (and optional single-finger pan when zoomed) for the viewer surfaces.
+ *
+ * The pointer input block is keyed only on Unit and reads the latest state through
+ * [rememberUpdatedState], so crossing the zoomed threshold in the middle of a pinch never
+ * restarts or cancels the gesture. The first few events of a pinch are consumed so the
+ * underlying pager/tap detector does not react while two fingers are down.
+ */
+@Composable
+private fun rememberZoomPanModifier(
+    allowSingleFingerPan: Boolean,
+    onGesture: (zoomFactor: Float, pan: Offset, centroid: Offset) -> Unit,
+): Modifier {
+    val currentAllowSingle = rememberUpdatedState(allowSingleFingerPan)
+    val currentOnGesture = rememberUpdatedState(onGesture)
+    return Modifier.pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            var multiTouch = false
+            do {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val pressed = event.changes.count { it.pressed }
+                if (pressed >= 2) {
+                    multiTouch = true
+                    val zoomChange = event.calculateZoom()
+                    val pan = event.calculatePan()
+                    val centroid = event.calculateCentroid(useCurrent = false)
+                    if (zoomChange.isFinite() && zoomChange > 0f && centroid.x.isFinite() && centroid.y.isFinite() &&
+                        (zoomChange != 1f || pan != Offset.Zero)
+                    ) {
+                        currentOnGesture.value(zoomChange, pan, centroid)
+                        event.changes.forEach { if (it.pressed) it.consume() }
+                    }
+                } else if (pressed == 1 && (multiTouch || currentAllowSingle.value)) {
+                    val pan = event.calculatePan()
+                    val centroid = event.calculateCentroid(useCurrent = false)
+                    if (pan != Offset.Zero && pan.x.isFinite() && pan.y.isFinite() && centroid.x.isFinite() && centroid.y.isFinite()) {
+                        currentOnGesture.value(1f, pan, centroid)
+                    }
+                    if (multiTouch || pan != Offset.Zero) {
+                        event.changes.forEach { if (it.pressed) it.consume() }
+                    }
                 }
-            }
-        } while (event.changes.any { it.pressed })
-    }
-}
-
-private fun Modifier.zoomedPageGestures(
-    zoomed: Boolean,
-    onZoom: (Float) -> Unit,
-    onPan: (Offset) -> Unit,
-): Modifier = pointerInput(zoomed) {
-    awaitEachGesture {
-        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        do {
-            val event = awaitPointerEvent(PointerEventPass.Initial)
-            val pressed = event.changes.count { it.pressed }
-            if (pressed >= 2) {
-                val zoomChange = event.calculateZoom()
-                val pan = event.calculatePan()
-                if (zoomChange != 1f && zoomChange.isFinite()) onZoom(zoomChange)
-                if (zoomed && pan != Offset.Zero) onPan(pan)
-                event.changes.forEach { if (it.pressed) it.consume() }
-            } else if (zoomed && pressed == 1) {
-                val pan = event.calculatePan()
-                if (pan != Offset.Zero) {
-                    onPan(pan)
-                    event.changes.forEach { if (it.pressed) it.consume() }
-                }
-            }
-        } while (event.changes.any { it.pressed })
+            } while (event.changes.any { it.pressed })
+        }
     }
 }
 
@@ -1171,6 +1408,8 @@ private fun BlockActionBar(
 private fun ViewerTtsBar(
     tts: TtsPlayerSnapshot,
     highlight: TtsHighlight?,
+    currentPage: Int,
+    onSeekToPage: () -> Unit,
     onToggle: () -> Unit,
     onStop: () -> Unit,
     onPrevious: () -> Unit,
@@ -1230,6 +1469,27 @@ private fun ViewerTtsBar(
                 IconButton(onClick = onStop, modifier = Modifier.size(36.dp)) { Icon(Icons.Filled.Stop, contentDescription = "Stop") }
                 IconButton(onClick = onBookmark, modifier = Modifier.size(36.dp)) { Icon(Icons.Filled.BookmarkBorder, contentDescription = "Bookmark passage") }
                 IconButton(onClick = onOpenPlayer, modifier = Modifier.size(36.dp)) { Icon(Icons.Filled.OpenInFull, contentDescription = "Open player") }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(
+                    onClick = onSeekToPage,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .height(32.dp)
+                        .semantics { contentDescription = "Seek TTS to page ${currentPage + 1}" },
+                ) {
+                    Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Read page ${currentPage + 1}", style = MaterialTheme.typography.labelSmall)
+                }
+                Spacer(Modifier.weight(1f))
+                tts.pageIndex?.let { page ->
+                    Text(
+                        "TTS · page ${page + 1}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
@@ -1379,7 +1639,7 @@ private fun ThumbnailsSheet(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 gridItems(items = (0 until state.pageCount).toList(), key = { it }) { page ->
-                    val aspect = state.pageInfos[page]?.aspectRatio ?: 1.414f
+                    val aspect = state.aspectFor(page)
                     PageThumbnail(
                         page = page,
                         aspect = aspect,

@@ -226,6 +226,10 @@ class TtsController @Inject constructor(
     }
 
     override fun play(documentId: String, pageIndex: Int) {
+        seekToPage(documentId, pageIndex)
+    }
+
+    override fun seekToPage(documentId: String, pageIndex: Int) {
         playFrom(documentId, TtsAnchor(pageIndex.coerceAtLeast(0)))
     }
 
