@@ -13,6 +13,8 @@ object SentenceSplitter {
         "e.g", "i.e", "p.ex", "fig", "figs", "art", "arts", "no", "nr", "vol", "vols", "pp", "p",
         "ch", "cap", "sec", "secç", "seç", "al", "ed", "eds", "cf", "approx", "inc", "ltd", "jr",
         "eng", "dept", "univ", "aprox", "ex", "pág", "pag",
+        "eq", "eqs", "ref", "refs", "sec", "secs", "tab", "tabs", "nos", "n.º", "nº", "rev",
+        "min", "max", "tel", "fax", "resp", "viz", "ca", "u.s", "u.k", "u.s.a", "ph.d", "a.m", "p.m",
     )
     private const val TERMINATORS = ".!?…"
     private const val CLOSERS = "\"”’')]}»"
@@ -50,7 +52,10 @@ object SentenceSplitter {
                 if (token.isNotEmpty()) {
                     if (token in ABBREVIATIONS) boundary = false
                     else if (token.length == 1 && token[0].isLetter()) boundary = false
-                    else if (token.all { it.isDigit() }) {
+                    else if (token.contains('.') && token.split('.').all { part -> part.isNotEmpty() && part.length <= 2 }) {
+                        // Dotted acronyms / initialisms such as U.S., U.K., Ph.D., a.m.: part of a phrase.
+                        boundary = false
+                    } else if (token.all { it.isDigit() }) {
                         // "1. Item" at the start of a sentence is a list marker, not a full stop;
                         // "2.5" (digit after dot) is a decimal number.
                         if (startsSentence) boundary = false

@@ -17,8 +17,11 @@ data class ChunkSourceBlock(val block: TextBlock, val language: SpeechLanguage)
  *
  * - paragraphs are the primary unit, sentences the secondary unit;
  * - headings/titles are always separate chunks;
- * - long paragraphs are split at sentence boundaries (single over-long sentences at word
- *   boundaries) into pieces of at most [MAX_CHUNK_CHARS];
+ * - long paragraphs are split strictly at sentence boundaries; sentences are never cut
+ *   mid-phrase. A single long sentence is kept whole up to [HARD_MAX_CHUNK_CHARS] (below the
+ *   Android TextToSpeech input limit); only a sentence longer than that is divided at clause
+ *   punctuation (`, ; : — –`), with a word-boundary fallback reserved for an unpunctuated
+ *   clause larger than the engine can speak at once;
  * - consecutive short paragraphs of the same section and language are grouped up to
  *   [TARGET_CHARS];
  * - list items keep their reading order;
@@ -26,10 +29,26 @@ data class ChunkSourceBlock(val block: TextBlock, val language: SpeechLanguage)
  *   the original blocks (block id, offsets, page, bounds, sentence index).
  */
 object TextChunker {
+    /** Preferred upper bound for grouping whole sentences into one chunk. */
     const val MAX_CHUNK_CHARS = 400
     const val TARGET_CHARS = 300
     const val MIN_GROUP_CHARS = 80
-    const val LONG_SENTENCE_SPLIT_CHARS = 220
+
+    /**
+     * A single sentence up to this length is emitted intact as one chunk so phrases and
+     * prosody are never broken. This stays below Android TextToSpeech's 4000-character input
+     * limit while covering virtually every real sentence.
+     */
+    const val HARD_MAX_CHUNK_CHARS = 3000
+
+    /** Target piece size when an extreme sentence (> [HARD_MAX_CHUNK_CHARS]) is split at clauses. */
+    private const val CLAUSE_PIECE_TARGET_CHARS = 900
+
+    /** Last-resort size for splitting an unpunctuated clause that exceeds the engine limit. */
+    private const val WORD_FALLBACK_PIECE_CHARS = 1800
+
+    private const val CLAUSE_PUNCTUATION = ",;:—–"
+    private const val CLOSING_PUNCTUATION = "\"”’')]}»"
 
     private data class Piece(val block: TextBlock, val start: Int, val end: Int, val language: SpeechLanguage)
 
@@ -72,7 +91,7 @@ object TextChunker {
             when (block.type) {
                 BlockType.TITLE, BlockType.HEADING -> {
                     flushGroup()
-                    emit(splitByWords(block, lead, end, src.language, MAX_CHUNK_CHARS))
+                    emit(if (end - lead <= HARD_MAX_CHUNK_CHARS) listOf(Piece(block, lead, end, src.language)) else splitExtremeSentence(block, lead, end, src.language))
                 }
                 BlockType.LIST_ITEM -> {
                     flushGroup()
@@ -118,9 +137,9 @@ object TextChunker {
         }
         for (r in sentences) {
             val len = r.last - r.first + 1
-            if (len > maxChars) {
+            if (len > HARD_MAX_CHUNK_CHARS) {
                 flush()
-                out.addAll(splitByWords(block, start + r.first, start + r.last + 1, language, LONG_SENTENCE_SPLIT_CHARS.coerceAtMost(maxChars)))
+                out.addAll(splitExtremeSentence(block, start + r.first, start + r.last + 1, language))
                 continue
             }
             if (curStart < 0) {
@@ -139,6 +158,84 @@ object TextChunker {
         return out
     }
 
+    /**
+     * Splits an extremely long sentence (> [HARD_MAX_CHUNK_CHARS]) only at clause punctuation so
+     * phrases stay together. If a single unpunctuated clause still exceeds the engine limit it
+     * is the only case that falls back to whitespace word boundaries.
+     */
+    private fun splitExtremeSentence(block: TextBlock, start: Int, end: Int, language: SpeechLanguage): List<Piece> {
+        val clauses = splitClauses(block.text, start, end)
+        if (clauses.isEmpty()) return splitByWords(block, start, end, language, WORD_FALLBACK_PIECE_CHARS)
+        val out = ArrayList<Piece>()
+        var curStart = -1
+        var curEnd = -1
+        fun flush() {
+            if (curStart >= 0) {
+                out.add(Piece(block, curStart, curEnd, language))
+                curStart = -1
+                curEnd = -1
+            }
+        }
+        for (r in clauses) {
+            val len = r.last - r.first + 1
+            if (len > HARD_MAX_CHUNK_CHARS) {
+                flush()
+                out.addAll(splitByWords(block, r.first, r.last + 1, language, WORD_FALLBACK_PIECE_CHARS))
+                continue
+            }
+            if (curStart < 0) {
+                curStart = r.first
+                curEnd = r.last + 1
+            } else if (r.last + 1 - curStart <= CLAUSE_PIECE_TARGET_CHARS) {
+                curEnd = r.last + 1
+            } else {
+                flush()
+                curStart = r.first
+                curEnd = r.last + 1
+            }
+        }
+        flush()
+        if (out.isEmpty()) out.add(Piece(block, start, end, language))
+        return out
+    }
+
+    /** Splits [start, end) at clause punctuation, returning trimmed absolute ranges in block.text. */
+    private fun splitClauses(text: String, start: Int, end: Int): List<IntRange> {
+        val out = ArrayList<IntRange>()
+        var segStart = start
+        var i = start
+        while (i < end) {
+            val ch = text[i]
+            if (ch in CLAUSE_PUNCTUATION) {
+                var j = i + 1
+                while (j < end && text[j] in CLOSING_PUNCTUATION) j++
+                if (j >= end || text[j].isWhitespace()) {
+                    addTrimmedRange(out, text, segStart, j)
+                    i = j
+                    while (i < end && text[i].isWhitespace()) i++
+                    segStart = i
+                    continue
+                }
+            }
+            i++
+        }
+        addTrimmedRange(out, text, segStart, end)
+        return out
+    }
+
+    private fun addTrimmedRange(out: MutableList<IntRange>, text: String, start: Int, endExclusive: Int) {
+        var a = start
+        var b = endExclusive
+        while (a < b && text[a].isWhitespace()) a++
+        while (b > a && text[b - 1].isWhitespace()) b--
+        if (b > a) out.add(a until b)
+    }
+
+    /**
+     * Last-resort word-boundary split. Only used for an unpunctuated clause longer than the
+     * TTS engine's maximum input size; normal sentences and even extreme sentences with clause
+     * punctuation never reach this path.
+     */
     private fun splitByWords(block: TextBlock, start: Int, end: Int, language: SpeechLanguage, maxChars: Int): List<Piece> {
         val text = block.text.substring(start, end)
         if (text.length <= maxChars) return listOf(Piece(block, start, end, language))
