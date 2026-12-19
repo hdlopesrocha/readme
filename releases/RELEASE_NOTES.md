@@ -1,15 +1,15 @@
-# PDF Reader — v1.0.0 Release
+# PDF Reader — v1.0.1 Release
 
-**Tag:** `v1.0.0`
+**Tag:** `v1.0.1`
 **Package:** `com.pdfreader.app`
-**Version:** `1.0.0` (versionCode `1`)
+**Version:** `1.0.1` (versionCode `2`)
 **Min SDK:** 26 (Android 8.0) · **Target/Compile SDK:** 35 (Android 15)
-**Native ABIs:** arm64-v8a x86_64
-**Build type:** Release, `debuggable=false`, signed (APK Signature Scheme v2) and 4-byte zipaligned.
+**Native ABIs:** arm64-v8a armeabi-v7a x86 x86_64
+**Build type:** Release, `debuggable=false`, signed with APK Signature Scheme v1 (JAR) + v2 + v3 and 4-byte zipaligned.
 
 **Web showcase:** https://hdlopesrocha.github.io/readme/
 **Source repository:** https://github.com/hdlopesrocha/readme
-**Release page:** https://github.com/hdlopesrocha/readme/releases/tag/v1.0.0
+**Release page:** https://github.com/hdlopesrocha/readme/releases/tag/v1.0.1
 
 ## What is PDF Reader?
 
@@ -45,17 +45,17 @@ no `INTERNET` permission.
 
 | File | Purpose | Size | SHA-256 |
 |---|---|---|---|
-| `PDFReader-v1.0.0.apk` | Signed, zipaligned APK pinned to this release | 68078305 B (64.92 MB; 66483 KB) | `ab3d3b6e6176897518b747b2c9ac08059b9a52572de9cab3463a008c1cb736a3` |
-| `PDFReader-latest.apk` | Byte-identical “latest” alias of the APK | 68078305 B (64.92 MB; 66483 KB) | `ab3d3b6e6176897518b747b2c9ac08059b9a52572de9cab3463a008c1cb736a3` |
+| `PDFReader-v1.0.1.apk` | Signed, zipaligned APK pinned to this release | 59856673 B (57.08 MB; 58454 KB) | `4f5935659ba38a26fb77480f119d7c42bf67b50524562b5a70d403db2e63f0f9` |
+| `PDFReader-latest.apk` | Byte-identical “latest” alias of the APK | 59856673 B (57.08 MB; 58454 KB) | `4f5935659ba38a26fb77480f119d7c42bf67b50524562b5a70d403db2e63f0f9` |
 | `SHA256SUMS` | Machine-readable checksums | — | — |
 | `RELEASE_NOTES.md` | This file | — | — |
 
 ### Direct download URLs
 
-- Versioned APK: `https://github.com/hdlopesrocha/readme/releases/download/v1.0.0/PDFReader-v1.0.0.apk`
+- Versioned APK: `https://github.com/hdlopesrocha/readme/releases/download/v1.0.1/PDFReader-v1.0.1.apk`
 - Latest alias: `https://github.com/hdlopesrocha/readme/releases/latest/download/PDFReader-latest.apk`
-- Checksums: `https://github.com/hdlopesrocha/readme/releases/download/v1.0.0/SHA256SUMS`
-- Release notes: `https://github.com/hdlopesrocha/readme/releases/download/v1.0.0/RELEASE_NOTES.md`
+- Checksums: `https://github.com/hdlopesrocha/readme/releases/download/v1.0.1/SHA256SUMS`
+- Release notes: `https://github.com/hdlopesrocha/readme/releases/download/v1.0.1/RELEASE_NOTES.md`
 
 `https://github.com/hdlopesrocha/readme/releases/latest/download/PDFReader-latest.apk` always resolves
 to the newest published PDFReader-latest.apk asset.
@@ -65,7 +65,7 @@ to the newest published PDFReader-latest.apk asset.
 - **Key:** RSA 4096, PKCS#12 keystore `keystore/pdfreader-release.jks`, alias `pdfreader`,
   validity 10,000 days. The keystore and `keystore.properties` are git-ignored and kept
   private — **back them up**; future APKs installed over this release must use the same key.
-- **APK signature scheme:** v2 verified by `apksigner`; 4-byte zipalign verified.
+- **APK signature schemes:** v1 (JAR), v2 and v3 all verified by `apksigner`; 4-byte zipalign verified. Android 8+ verifies with v2/v3; v1 is also valid for legacy installers and tools.
 - **APK signer certificate DN:** `CN=PDF Reader, OU=Release, O=PDF Reader, L=Local, ST=Local, C=US`
 - **APK signer certificate SHA-256:** `fe4a7fb83d297610cddc567cc14da42b466842462f31f04be9eccb37c4cc5770`
 - **APK signer certificate SHA-1:** `d6e7e850a2da8115c2f0250ccb4b9d16f59d8995`
@@ -73,8 +73,9 @@ to the newest published PDFReader-latest.apk asset.
 ## Verification performed for this release
 
 - `./scripts/publish_release.sh` → `:app:assembleRelease` succeeded; `apksigner verify`
-  → Verifies (v2); `zipalign -c 4` → OK; manifest not debuggable; version 1.0.0
-  (1); SDK 26/35; ABIs arm64-v8a x86_64; no `INTERNET` permission.
+  → Verifies (v1 with `--min-sdk-version 23`, v2, v3); `zipalign -c 4` → OK; manifest not
+  debuggable; version 1.0.1 (2); SDK 26/35; ABIs
+  arm64-v8a armeabi-v7a x86 x86_64; no `INTERNET` permission.
 - 66 JVM unit tests pass; 26 instrumented tests pass together on the Android 15 (API 35,
   x86_64) emulator (database/FTS5, PDF engines, letter-spaced headings, OCR, Media3 playback,
   end-to-end TTS buffered and streaming, benchmarks, Compose UI smoke and viewer flows,
@@ -82,4 +83,4 @@ to the newest published PDFReader-latest.apk asset.
 - LaTeX reports in `docs/`: architecture (23 pp), implementation (13 pp),
   performance (6 pp) compiled to PDF.
 
-Staged on 2026-12-18.
+Staged on 2026-12-19.
