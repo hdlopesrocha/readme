@@ -4,6 +4,7 @@ import com.pdfreader.core.common.repository.AnnotationRepository
 import com.pdfreader.core.common.repository.BookmarkRepository
 import com.pdfreader.core.common.repository.DocumentContentRepository
 import com.pdfreader.core.common.repository.DocumentRepository
+import com.pdfreader.core.common.repository.FolderGrantRepository
 import com.pdfreader.core.common.repository.PreferencesRepository
 import com.pdfreader.core.common.repository.ReadingProgressRepository
 import com.pdfreader.core.common.repository.TtsProgressRepository
@@ -22,6 +23,7 @@ import dagger.hilt.components.SingletonComponent
 interface InstrumentedTestEntryPoint {
     fun ttsController(): TtsController
     fun documentRepository(): DocumentRepository
+    fun folderGrantRepository(): FolderGrantRepository
     fun documentContentRepository(): DocumentContentRepository
     fun preferencesRepository(): PreferencesRepository
     fun ttsProgressRepository(): TtsProgressRepository
