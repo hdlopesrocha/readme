@@ -179,7 +179,7 @@ onMounted(() => {
               <li><CheckCircle2 :size="15" /> APK Signature Scheme v1 + v2 + v3 · RSA 4096 · zipalign · debuggable = false</li>
               <li><CheckCircle2 :size="15" /> Installed and launched on the Android 15 x86_64 emulator</li>
               <li><CheckCircle2 :size="15" /> Real 11-page paper rendered (page 1 of 11 · PDFium) with 8 clean sections</li>
-              <li><CheckCircle2 :size="15" /> 74 JVM tests + 34 instrumented tests passing</li>
+              <li><CheckCircle2 :size="15" /> 74 JVM tests + 34 instrumented tests (viewer inset check verified on 3-button navigation)</li>
               <li><CheckCircle2 :size="15" /> Browse storage verified against a virtual SD card volume on Android 15</li>
               <li><CheckCircle2 :size="15" /> End-to-end Google TTS + Media3 playback, buffered and streaming</li>
             </ul>

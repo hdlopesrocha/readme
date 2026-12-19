@@ -260,7 +260,7 @@ export const docs = [
   {
     file: 'docs/android_pdf_reader_implementation.pdf',
     title: 'Implementation',
-    pages: '14 pages',
+    pages: '15 pages',
     body: 'Phase-by-phase implementation log, verification evidence, deviations, the gap-closure pass (FTS5, letter-spaced headings, TTS end-to-end, UI flows, direct storage browsing) and known limitations.',
   },
   {
@@ -273,7 +273,8 @@ export const docs = [
 
 export const verification = [
   '74 JVM unit tests, 0 failures',
-  '34 instrumented tests passing together on Android 15 (API 35) x86_64 with a virtual SD card volume',
+  '34 instrumented tests (33/34 in final v1.0.6 session; see release notes)',
+  'Viewer TTS Read page bar inset above 3-button and gesture navigation bars',
   'Browse storage: existing SD-card folder opened in the viewer and added to the library (2 Compose flows)',
   'Real FTS5 active through bundled SQLite 2.5.2',
   'End-to-end Google TTS: buffered Media3 + streaming with 52 precise ranges',

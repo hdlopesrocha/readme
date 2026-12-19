@@ -5,35 +5,35 @@ PDF rendering, text extraction, OCR, document-structure recognition, incremental
 text-to-speech, search, annotations and bookmarks all run on-device; the app
 declares no `INTERNET` permission.
 
-## Published release (v1.0.5 — signed, GitHub Releases + GitHub Pages)
+## Published release (v1.0.6 — signed, GitHub Releases + GitHub Pages)
 
 - **Web showcase (GitHub Pages):** <https://hdlopesrocha.github.io/readme/>
-- **GitHub Release:** <https://github.com/hdlopesrocha/readme/releases/tag/v1.0.5>
-- **Source repository:** <https://github.com/hdlopesrocha/readme> (`master`, tag `v1.0.5`) · published site branch: `gh-pages`
+- **GitHub Release:** <https://github.com/hdlopesrocha/readme/releases/tag/v1.0.6>
+- **Source repository:** <https://github.com/hdlopesrocha/readme> (`master`, tag `v1.0.6`) · published site branch: `gh-pages`
 - **Always-latest APK:** <https://github.com/hdlopesrocha/readme/releases/latest/download/PDFReader-latest.apk>
-- **Versioned APK:** <https://github.com/hdlopesrocha/readme/releases/download/v1.0.5/PDFReader-v1.0.5.apk>
+- **Versioned APK:** <https://github.com/hdlopesrocha/readme/releases/download/v1.0.6/PDFReader-v1.0.6.apk>
 
 Release assets (staged in `releases/`, attached to the GitHub Release, and linked from the web app):
 
 | Asset | Purpose |
 |---|---|
-| `PDFReader-v1.0.5.apk` | Signed, zipaligned APK pinned to this release (57.14 MB) |
+| `PDFReader-v1.0.6.apk` | Signed, zipaligned APK pinned to this release (57.14 MB) |
 | `PDFReader-latest.apk` | Byte-identical “latest” alias; `/releases/latest/download/PDFReader-latest.apk` always resolves to the newest release |
 | `SHA256SUMS` / `RELEASE_NOTES.md` | Checksums and release notes |
 
 ```bash
 # install the published APK
-curl -L -o PDFReader-v1.0.5.apk \
-  https://github.com/hdlopesrocha/readme/releases/download/v1.0.5/PDFReader-v1.0.5.apk
-adb install -r PDFReader-v1.0.5.apk
+curl -L -o PDFReader-v1.0.6.apk \
+  https://github.com/hdlopesrocha/readme/releases/download/v1.0.6/PDFReader-v1.0.6.apk
+adb install -r PDFReader-v1.0.6.apk
 adb shell am start -n com.pdfreader.app/.MainActivity
 ```
 
 Release details:
 
-- `versionName 1.0.5`, `versionCode 6`, `minSdk 26` (Android 8.0), `targetSdk 35`, ABIs `arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`, `debuggable=false`. Native libraries are stored compressed and extracted on install (`extractNativeLibs=true`) so all four ABIs fit comfortably in the release APK.
+- `versionName 1.0.6`, `versionCode 7`, `minSdk 26` (Android 8.0), `targetSdk 35`, ABIs `arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`, `debuggable=false`. Native libraries are stored compressed and extracted on install (`extractNativeLibs=true`) so all four ABIs fit comfortably in the release APK.
 - Signed with APK Signature Scheme v1 (JAR) + v2 + v3 (RSA 4096), 4-byte zipalign verified.
-- APK SHA-256: `8c65f5d8fe6d96605459f922150ebb3f1079c4eed8943a990005aec79f6f8531` (both `PDFReader-v1.0.5.apk` and `PDFReader-latest.apk`).
+- APK SHA-256: `8000905870d6d22449fc668b6516287eceb03bdaf9c31fb1f6c0b74916a662dd` (both `PDFReader-v1.0.6.apk` and `PDFReader-latest.apk`).
 - Signer certificate SHA-256: `fe4a7fb83d297610cddc567cc14da42b466842462f31f04be9eccb37c4cc5770`.
 - Signing key: `keystore/pdfreader-release.jks` (alias `pdfreader`), credentials in `keystore.properties`. Both are git-ignored — **back them up** and keep them private; use the same key for every future update. The signed release APK is committed in `releases/` so the CI release workflow never needs the signing key.
 - Release process: see [`AGENTS.md`](AGENTS.md) and `scripts/publish_release.sh`.
@@ -45,7 +45,7 @@ Rebuild the Vue showcase and stage a release:
 cd web && npm ci && npm run build     # syncs screenshots/docs/release.json, builds web/dist
 ```
 
-- Pushing tag `v*` triggers `.github/workflows/release.yml`, which verifies the staged assets and creates/updates the GitHub Release with `PDFReader-v1.0.5.apk`, `PDFReader-latest.apk`, `SHA256SUMS` and `RELEASE_NOTES.md`.
+- Pushing tag `v*` triggers `.github/workflows/release.yml`, which verifies the staged assets and creates/updates the GitHub Release with `PDFReader-v1.0.6.apk`, `PDFReader-latest.apk`, `SHA256SUMS` and `RELEASE_NOTES.md`.
 - Pushing `master` triggers `.github/workflows/pages.yml`, which builds `web/` and force-pushes `web/dist` to `gh-pages`; GitHub Pages serves it at <https://hdlopesrocha.github.io/readme/>.
 
 Screenshots captured from signed release builds on the emulator live in `docs/screenshots/web/` (library from v1.0.5, plus viewer, paragraph action bar and table of contents).
@@ -76,7 +76,7 @@ Screenshots captured from signed release builds on the emulator live in `docs/sc
 ## Build and test
 
 ```bash
-export JAVA_HOME=~/.jdks/jdk-21.0.53.1+2     # any JDK 17+ works
+export JAVA_HOME=~/.jdks/jdk-21.0.63.1+2     # any JDK 17+ works
 export ANDROID_HOME=~/android-sdk            # SDK platform 35
 
 ./gradlew :app:assembleDebug                 # -> app/build/outputs/apk/debug/app-debug.apk (67 MB debug, all 4 ABIs)
@@ -131,13 +131,14 @@ assets for `MigrationTestHelper`.
 ## Verification status (summary)
 
 - Signed release APK builds (57.14 MB, ABIs arm64-v8a + armeabi-v7a + x86 + x86_64; includes native PDFium, bundled SQLite and the ML Kit model) and was installed and launched on the Android 15 emulator, where it scanned a real 11-page paper, rendered it through PDFium and produced its table of contents.
+- v1.0.6 fixes the viewer TTS bottom bar so the **Read page N** button (and the paragraph action bar) sit above Android's 3-button and gesture navigation buttons via navigation-bar insets; covered by a regression assertion in `ViewerFlowUiTest` and verified on the release build on a 3-button emulator (button bottom 2253 px vs navigation inset start 2274 px).
 - v1.0.5 adds **Browse storage** for existing folders on internal storage and SD cards: the Library card opens a volume browser listing mounted storage volumes and their folders, opens existing PDFs in place and can add any browsed folder or volume to the library as a `file://` tree grant for recursive scanning/indexing. Direct browsing uses optional All files access on Android 11+ (or the legacy read permission on Android 8–10); the SAF folder picker stays available as the fallback. Verified on an Android 15 emulator with a virtual removable SD card volume (`/storage/0000-0000`): existing SD-card folders were browsed, a PDF opened in the viewer and a folder added to the library and scanned.
 - v1.0.4 added a visible **Read aloud** button to the PDF viewer toolbar: tapping it starts TTS at the current page and turns into pause/resume while a session is active for the document.
 - v1.0.3 made TTS chunking phrase-safe: sentences stay whole up to 3,000 characters (long paragraphs split only between sentences, extreme sentences only at clause punctuation) so speech no longer breaks phrases mid-sentence; dotted acronyms and extra abbreviations stay inside their sentence.
 - v1.0.2 added focal-point two-finger pinch zoom and pan, saving/restoring the current page on close/reopen, TTS seek-to-current-page, and flicker-free tile scrolling.
 - v1.0.4 builds on v1.0.1 (all four ABIs; v1 + v2 + v3 signatures), which superseded v1.0.0 after its APK was reported invalid; if an older debug build of `com.pdfreader.app` is installed, uninstall it first (debug and release builds use different signing keys).
 - Debug APK builds (67 MB with all four ABIs and compressed native libraries); the validation run in `docs/` used an earlier uncompressed 4-ABI debug APK of 112 MB. 74 JVM unit tests pass.
-- 34 instrumented tests pass together on the Android 15 (API 35, x86_64) emulator with a virtual removable SD card attached:
+- The instrumented suite has 34 tests (all 34 passed together on the v1.0.5 emulator run with a virtual removable SD card attached; on the v1.0.6 inset-fix run with 3-button navigation 33/34 passed, with the 8 viewer flows including the new navigation-bar inset check passing and the pre-existing buffered en-GB Google TTS test failing with Google TTS engine error -4 after the emulator's Google TTS voice data was reset — TTS code unchanged):
   - database: real FTS5 search/ranking/phrases + LIKE fallback + 1→2 migration (7);
   - PDF engines: PDFium and platform renderer, PDFBox text coordinates, tile controller/cancellation,
     120-page PDF, letter-spaced heading reconstruction (7);
@@ -153,7 +154,8 @@ assets for `MigrationTestHelper`.
   - benchmark suite (1);
   - Compose UI: four main tabs (1) and viewer flows — open, zoom/fit, thumbnails, TOC, paragraph
     highlight/note/bookmarks, in-document search, bookmarks tab resume, two-finger pinch zoom,
-    page save on close + restore on reopen, toolbar Read aloud button, and TTS seek-to-current-page (8);
+    page save on close + restore on reopen, toolbar Read aloud button, TTS seek-to-current-page,
+    and the Read page button navigation-bar inset check (8);
   - optional real-paper check (1, runs when `real-paper.pdf` is pushed): 8 clean sections on an
     actual two-column paper.
 - Manual on-device walkthrough verified SAF folder grant → scan → thumbnail/indexing workers →
