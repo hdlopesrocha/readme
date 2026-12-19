@@ -68,7 +68,10 @@ const version = gradle.match(/versionName\s*=\s*"([^"]+)"/)?.[1];
 const versionCode = Number(gradle.match(/versionCode\s*=\s*(\d+)/)?.[1] ?? 0);
 const minSdk = Number(convention.match(/minSdk\s*=\s*(\d+)/)?.[1] ?? 0);
 const targetSdk = Number(convention.match(/targetSdk\s*=\s*(\d+)/)?.[1] ?? 0);
+const abiBlock = gradle.match(/abiFilters\s*\+?=\s*listOf\(([^)]+)\)/)?.[1] ?? '';
+const abis = [...abiBlock.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
 if (!version) throw new Error('Could not read versionName from app/build.gradle.kts');
+if (!abis.length) throw new Error('Could not read abiFilters from app/build.gradle.kts');
 const tag = `v${version}`;
 
 const releasesDir = path.join(repoRoot, 'releases');
@@ -126,7 +129,7 @@ const release = {
   package: 'com.pdfreader.app',
   minSdk,
   targetSdk,
-  abis: ['arm64-v8a', 'x86_64'],
+  abis,
   certSha256,
   repo: GITHUB_REPO,
   pagesUrl: GITHUB_PAGES_URL,

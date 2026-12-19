@@ -5,35 +5,35 @@ PDF rendering, text extraction, OCR, document-structure recognition, incremental
 text-to-speech, search, annotations and bookmarks all run on-device; the app
 declares no `INTERNET` permission.
 
-## Published release (v1.0.0 — signed, GitHub Releases + GitHub Pages)
+## Published release (v1.0.1 — signed, GitHub Releases + GitHub Pages)
 
 - **Web showcase (GitHub Pages):** <https://hdlopesrocha.github.io/readme/>
-- **GitHub Release:** <https://github.com/hdlopesrocha/readme/releases/tag/v1.0.0>
-- **Source repository:** <https://github.com/hdlopesrocha/readme> (`master`, tag `v1.0.0`) · published site branch: `gh-pages`
+- **GitHub Release:** <https://github.com/hdlopesrocha/readme/releases/tag/v1.0.1>
+- **Source repository:** <https://github.com/hdlopesrocha/readme> (`master`, tag `v1.0.1`) · published site branch: `gh-pages`
 - **Always-latest APK:** <https://github.com/hdlopesrocha/readme/releases/latest/download/PDFReader-latest.apk>
-- **Versioned APK:** <https://github.com/hdlopesrocha/readme/releases/download/v1.0.0/PDFReader-v1.0.0.apk>
+- **Versioned APK:** <https://github.com/hdlopesrocha/readme/releases/download/v1.0.1/PDFReader-v1.0.1.apk>
 
 Release assets (staged in `releases/`, attached to the GitHub Release, and linked from the web app):
 
 | Asset | Purpose |
 |---|---|
-| `PDFReader-v1.0.0.apk` | Signed, zipaligned APK pinned to this release (64.92 MB) |
+| `PDFReader-v1.0.1.apk` | Signed, zipaligned APK pinned to this release (57.08 MB) |
 | `PDFReader-latest.apk` | Byte-identical “latest” alias; `/releases/latest/download/PDFReader-latest.apk` always resolves to the newest release |
 | `SHA256SUMS` / `RELEASE_NOTES.md` | Checksums and release notes |
 
 ```bash
 # install the published APK
-curl -L -o PDFReader-v1.0.0.apk \
-  https://github.com/hdlopesrocha/readme/releases/download/v1.0.0/PDFReader-v1.0.0.apk
-adb install -r PDFReader-v1.0.0.apk
+curl -L -o PDFReader-v1.0.1.apk \
+  https://github.com/hdlopesrocha/readme/releases/download/v1.0.1/PDFReader-v1.0.1.apk
+adb install -r PDFReader-v1.0.1.apk
 adb shell am start -n com.pdfreader.app/.MainActivity
 ```
 
 Release details:
 
-- `versionName 1.0.0`, `versionCode 1`, `minSdk 26` (Android 8.0), `targetSdk 35`, ABIs `arm64-v8a` + `x86_64`, `debuggable=false`.
-- Signed with APK Signature Scheme v2 (RSA 4096), 4-byte zipalign verified.
-- APK SHA-256: `ab3d3b6e6176897518b747b2c9ac08059b9a52572de9cab3463a008c1cb736a3` (both `PDFReader-v1.0.0.apk` and `PDFReader-latest.apk`).
+- `versionName 1.0.1`, `versionCode 2`, `minSdk 26` (Android 8.0), `targetSdk 35`, ABIs `arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`, `debuggable=false`. Native libraries are stored compressed and extracted on install (`extractNativeLibs=true`) so all four ABIs fit comfortably in the release APK.
+- Signed with APK Signature Scheme v1 (JAR) + v2 + v3 (RSA 4096), 4-byte zipalign verified.
+- APK SHA-256: `4f5935659ba38a26fb77480f119d7c42bf67b50524562b5a70d403db2e63f0f9` (both `PDFReader-v1.0.1.apk` and `PDFReader-latest.apk`).
 - Signer certificate SHA-256: `fe4a7fb83d297610cddc567cc14da42b466842462f31f04be9eccb37c4cc5770`.
 - Signing key: `keystore/pdfreader-release.jks` (alias `pdfreader`), credentials in `keystore.properties`. Both are git-ignored — **back them up** and keep them private; use the same key for every future update. The signed release APK is committed in `releases/` so the CI release workflow never needs the signing key.
 - Release process: see [`AGENTS.md`](AGENTS.md) and `scripts/publish_release.sh`.
@@ -45,7 +45,7 @@ Rebuild the Vue showcase and stage a release:
 cd web && npm ci && npm run build     # syncs screenshots/docs/release.json, builds web/dist
 ```
 
-- Pushing tag `v*` triggers `.github/workflows/release.yml`, which verifies the staged assets and creates/updates the GitHub Release with `PDFReader-v1.0.0.apk`, `PDFReader-latest.apk`, `SHA256SUMS` and `RELEASE_NOTES.md`.
+- Pushing tag `v*` triggers `.github/workflows/release.yml`, which verifies the staged assets and creates/updates the GitHub Release with `PDFReader-v1.0.1.apk`, `PDFReader-latest.apk`, `SHA256SUMS` and `RELEASE_NOTES.md`.
 - Pushing `master` triggers `.github/workflows/pages.yml`, which builds `web/` and force-pushes `web/dist` to `gh-pages`; GitHub Pages serves it at <https://hdlopesrocha.github.io/readme/>.
 
 Screenshots captured from the signed release build on the emulator live in `docs/screenshots/web/` (library, viewer, paragraph action bar, table of contents).
@@ -78,7 +78,7 @@ Screenshots captured from the signed release build on the emulator live in `docs
 export JAVA_HOME=~/.jdks/jdk-21.0.13.1+2     # any JDK 17+ works
 export ANDROID_HOME=~/android-sdk            # SDK platform 35
 
-./gradlew :app:assembleDebug                 # -> app/build/outputs/apk/debug/app-debug.apk (76 MB debug, arm64-v8a + x86_64)
+./gradlew :app:assembleDebug                 # -> app/build/outputs/apk/debug/app-debug.apk (67 MB debug, all 4 ABIs)
 ./gradlew :app:assembleRelease               # signed release APK (needs keystore.properties)
 ./gradlew testDebugUnitTest test             # 66 JVM unit tests
 
@@ -117,8 +117,9 @@ assets for `MigrationTestHelper`.
 
 ## Verification status (summary)
 
-- Signed release APK builds (64.92 MB, ABIs arm64-v8a + x86_64; includes native PDFium, bundled SQLite and the ML Kit model) and was installed and launched on the Android 15 emulator, where it scanned a real 11-page paper, rendered it through PDFium and produced its table of contents.
-- Debug APK builds (76 MB with the release ABI set: arm64-v8a + x86_64); the validation run in `docs/` used an earlier 4-ABI debug APK of 112 MB. 66 JVM unit tests pass.
+- Signed release APK builds (57.08 MB, ABIs arm64-v8a + armeabi-v7a + x86 + x86_64; includes native PDFium, bundled SQLite and the ML Kit model) and was installed and launched on the Android 15 emulator, where it scanned a real 11-page paper, rendered it through PDFium and produced its table of contents.
+- v1.0.1 supersedes v1.0.0 with all four ABIs and v1 + v2 + v3 signatures after the v1.0.0 APK was reported invalid; if an older debug build of `com.pdfreader.app` is installed, uninstall it first (debug and release builds use different signing keys).
+- Debug APK builds (67 MB with all four ABIs and compressed native libraries); the validation run in `docs/` used an earlier uncompressed 4-ABI debug APK of 112 MB. 66 JVM unit tests pass.
 - 26 instrumented tests pass together on the Android 15 (API 35, x86_64) emulator:
   - database: real FTS5 search/ranking/phrases + LIKE fallback + 1→2 migration (7);
   - PDF engines: PDFium and platform renderer, PDFBox text coordinates, tile controller/cancellation,

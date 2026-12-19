@@ -53,7 +53,7 @@ const proof = [
 
         <ul class="hero__chips">
           <li>Android 8.0+ · API 26–35</li>
-          <li>arm64-v8a + x86_64</li>
+          <li>ARM + x86 · all 4 ABIs</li>
           <li>No INTERNET permission</li>
           <li>Signed release · zipaligned</li>
         </ul>

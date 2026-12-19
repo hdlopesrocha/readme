@@ -124,7 +124,7 @@ onMounted(() => {
 
           <div class="req-chips">
             <span><Smartphone :size="14" /> Android 8.0+ · API 26–35</span>
-            <span><Cpu :size="14" /> arm64-v8a + x86_64</span>
+            <span><Cpu :size="14" /> arm64-v8a · armeabi-v7a · x86 · x86_64</span>
             <span><HardDrive :size="14" /> {{ release.apk.sizeLabel }}</span>
             <span><ShieldCheck :size="14" /> v2 signed · zipalign</span>
             <span><WifiOff :size="14" /> No INTERNET permission</span>
@@ -174,7 +174,7 @@ onMounted(() => {
           <div class="verified">
             <h3 class="mono">VERIFIED AT PUBLICATION</h3>
             <ul>
-              <li><CheckCircle2 :size="15" /> APK Signature Scheme v2 · RSA 4096 · zipalign · debuggable = false</li>
+              <li><CheckCircle2 :size="15" /> APK Signature Scheme v1 + v2 + v3 · RSA 4096 · zipalign · debuggable = false</li>
               <li><CheckCircle2 :size="15" /> Installed and launched on the Android 15 x86_64 emulator</li>
               <li><CheckCircle2 :size="15" /> Real 11-page paper rendered (page 1 of 11 · PDFium) with 8 clean sections</li>
               <li><CheckCircle2 :size="15" /> 66 JVM tests + 26 instrumented tests passing</li>
@@ -202,7 +202,7 @@ onMounted(() => {
         <span class="mono">{{ release.apk.file }}</span> is pinned to {{ release.tag }};
         <span class="mono">{{ release.apk.latestFile }}</span> always resolves to the newest release.
         Package <span class="mono">{{ release.package }}</span> · versionCode {{ release.versionCode }} ·
-        built {{ release.apkModified }}. Android 8.0+ (API 26–35) · arm64-v8a + x86_64.
+        built {{ release.apkModified }}. Android 8.0+ (API 26–35) · 4 ABIs (ARM + x86).
       </p>
     </div>
   </section>
