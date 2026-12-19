@@ -1,15 +1,15 @@
-# PDF Reader — v1.0.2 Release
+# PDF Reader — v1.0.3 Release
 
-**Tag:** `v1.0.2`
+**Tag:** `v1.0.3`
 **Package:** `com.pdfreader.app`
-**Version:** `1.0.2` (versionCode `3`)
+**Version:** `1.0.3` (versionCode `4`)
 **Min SDK:** 26 (Android 8.0) · **Target/Compile SDK:** 35 (Android 15)
 **Native ABIs:** arm64-v8a armeabi-v7a x86 x86_64
 **Build type:** Release, `debuggable=false`, signed with APK Signature Scheme v1 (JAR) + v2 + v3 and 4-byte zipaligned.
 
 **Web showcase:** https://hdlopesrocha.github.io/readme/
 **Source repository:** https://github.com/hdlopesrocha/readme
-**Release page:** https://github.com/hdlopesrocha/readme/releases/tag/v1.0.2
+**Release page:** https://github.com/hdlopesrocha/readme/releases/tag/v1.0.3
 
 ## What is PDF Reader?
 
@@ -29,11 +29,14 @@ no `INTERNET` permission.
   heading/subsection hierarchy, footnotes, lists, tables, title classification, outline merge.
 - **OCR:** on-device ML Kit Latin text recognition with the bundled model, cached per page,
   background WorkManager continuation.
-- **Incremental TTS:** paragraph/sentence chunking with a lossless speech→display→PDF map,
-  per-section language detection, strict voices (Portuguese is always `pt-PT`, never `pt-BR`;
-  English is `en-US` or `en-GB`; no cross-language/region substitution), Media3
-  `MediaSessionService` playback (buffered) or direct streaming with `onRangeStart` word
-  highlighting, speed/seek/sleep timer/auto-continue, foreground notification.
+- **Incremental TTS:** phrase-safe paragraph/sentence chunking with a lossless
+  speech→display→PDF map — sentences stay whole up to 3000 characters so speech never breaks
+  mid-phrase; long paragraphs split only between sentences and extreme sentences only at
+  clause punctuation; per-section language detection, strict voices (Portuguese is always
+  `pt-PT`, never `pt-BR`; English is `en-US` or `en-GB`; no cross-language/region
+  substitution), Media3 `MediaSessionService` playback (buffered) or direct streaming with
+  `onRangeStart` word highlighting, speed/seek/sleep timer/auto-continue, foreground
+  notification.
 - **Search:** Room on the bundled SQLite driver (SQLite compiled with FTS5) with bm25 ranking,
   snippets, accent-insensitive history, automatic LIKE fallback.
 - **Annotations and bookmarks:** highlights, notes, page/passage/TTS bookmarks, reading
@@ -49,17 +52,17 @@ no `INTERNET` permission.
 
 | File | Purpose | Size | SHA-256 |
 |---|---|---|---|
-| `PDFReader-v1.0.2.apk` | Signed, zipaligned APK pinned to this release | 59867300 B (57.09 MB; 58464 KB) | `7655d05e18869539d709834e0dbfb21988a13dc9aae8808787e839be1bfcc4a0` |
-| `PDFReader-latest.apk` | Byte-identical “latest” alias of the APK | 59867300 B (57.09 MB; 58464 KB) | `7655d05e18869539d709834e0dbfb21988a13dc9aae8808787e839be1bfcc4a0` |
+| `PDFReader-v1.0.3.apk` | Signed, zipaligned APK pinned to this release | 59868469 B (57.10 MB; 58465 KB) | `edbf349d83aa62d72a3c9d8c288fb6047f3f389bba4574bba8ae4036811768f9` |
+| `PDFReader-latest.apk` | Byte-identical “latest” alias of the APK | 59868469 B (57.10 MB; 58465 KB) | `edbf349d83aa62d72a3c9d8c288fb6047f3f389bba4574bba8ae4036811768f9` |
 | `SHA256SUMS` | Machine-readable checksums | — | — |
 | `RELEASE_NOTES.md` | This file | — | — |
 
 ### Direct download URLs
 
-- Versioned APK: `https://github.com/hdlopesrocha/readme/releases/download/v1.0.2/PDFReader-v1.0.2.apk`
+- Versioned APK: `https://github.com/hdlopesrocha/readme/releases/download/v1.0.3/PDFReader-v1.0.3.apk`
 - Latest alias: `https://github.com/hdlopesrocha/readme/releases/latest/download/PDFReader-latest.apk`
-- Checksums: `https://github.com/hdlopesrocha/readme/releases/download/v1.0.2/SHA256SUMS`
-- Release notes: `https://github.com/hdlopesrocha/readme/releases/download/v1.0.2/RELEASE_NOTES.md`
+- Checksums: `https://github.com/hdlopesrocha/readme/releases/download/v1.0.3/SHA256SUMS`
+- Release notes: `https://github.com/hdlopesrocha/readme/releases/download/v1.0.3/RELEASE_NOTES.md`
 
 `https://github.com/hdlopesrocha/readme/releases/latest/download/PDFReader-latest.apk` always resolves
 to the newest published PDFReader-latest.apk asset.
@@ -78,10 +81,10 @@ to the newest published PDFReader-latest.apk asset.
 
 - `./scripts/publish_release.sh` → `:app:assembleRelease` succeeded; `apksigner verify`
   → Verifies (v1 with `--min-sdk-version 23`, v2, v3); `zipalign -c 4` → OK; manifest not
-  debuggable; version 1.0.2 (3); SDK 26/35; ABIs
+  debuggable; version 1.0.3 (4); SDK 26/35; ABIs
   arm64-v8a armeabi-v7a x86 x86_64; no `INTERNET` permission.
-- 72 JVM unit tests pass (including six zoom/pan math tests); 29 instrumented tests pass
-  together on the Android 15 (API 35, x86_64) emulator (database/FTS5, PDF engines,
+- 74 JVM unit tests pass (including six zoom/pan math tests and phrase-safe TTS chunking
+  tests); 29 instrumented tests pass together on the Android 15 (API 35, x86_64) emulator (database/FTS5, PDF engines,
   letter-spaced headings, OCR, Media3 playback, end-to-end TTS buffered and streaming,
   benchmarks, Compose UI smoke and viewer flows — including two-finger pinch zoom, page
   save/restore and TTS seek-to-page — plus optional real-paper verification).

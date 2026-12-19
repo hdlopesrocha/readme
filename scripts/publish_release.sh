@@ -129,11 +129,14 @@ no \`INTERNET\` permission.
   heading/subsection hierarchy, footnotes, lists, tables, title classification, outline merge.
 - **OCR:** on-device ML Kit Latin text recognition with the bundled model, cached per page,
   background WorkManager continuation.
-- **Incremental TTS:** paragraph/sentence chunking with a lossless speech→display→PDF map,
-  per-section language detection, strict voices (Portuguese is always \`pt-PT\`, never \`pt-BR\`;
-  English is \`en-US\` or \`en-GB\`; no cross-language/region substitution), Media3
-  \`MediaSessionService\` playback (buffered) or direct streaming with \`onRangeStart\` word
-  highlighting, speed/seek/sleep timer/auto-continue, foreground notification.
+- **Incremental TTS:** phrase-safe paragraph/sentence chunking with a lossless
+  speech→display→PDF map — sentences stay whole up to 3000 characters so speech never breaks
+  mid-phrase; long paragraphs split only between sentences and extreme sentences only at
+  clause punctuation; per-section language detection, strict voices (Portuguese is always
+  \`pt-PT\`, never \`pt-BR\`; English is \`en-US\` or \`en-GB\`; no cross-language/region
+  substitution), Media3 \`MediaSessionService\` playback (buffered) or direct streaming with
+  \`onRangeStart\` word highlighting, speed/seek/sleep timer/auto-continue, foreground
+  notification.
 - **Search:** Room on the bundled SQLite driver (SQLite compiled with FTS5) with bm25 ranking,
   snippets, accent-insensitive history, automatic LIKE fallback.
 - **Annotations and bookmarks:** highlights, notes, page/passage/TTS bookmarks, reading
@@ -180,8 +183,8 @@ to the newest published ${APK_LATEST} asset.
   → Verifies (v1 with \`--min-sdk-version 23\`, v2, v3); \`zipalign -c 4\` → OK; manifest not
   debuggable; version ${VERSION} (${VERSION_CODE}); SDK ${MIN_SDK}/${TARGET_SDK}; ABIs
   ${NATIVE_CODE}; no \`INTERNET\` permission.
-- 72 JVM unit tests pass (including six zoom/pan math tests); 29 instrumented tests pass
-  together on the Android 15 (API 35, x86_64) emulator (database/FTS5, PDF engines,
+- 74 JVM unit tests pass (including six zoom/pan math tests and phrase-safe TTS chunking
+  tests); 29 instrumented tests pass together on the Android 15 (API 35, x86_64) emulator (database/FTS5, PDF engines,
   letter-spaced headings, OCR, Media3 playback, end-to-end TTS buffered and streaming,
   benchmarks, Compose UI smoke and viewer flows — including two-finger pinch zoom, page
   save/restore and TTS seek-to-page — plus optional real-paper verification).

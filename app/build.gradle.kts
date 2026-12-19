@@ -20,8 +20,8 @@ android {
 
     defaultConfig {
         applicationId = "com.pdfreader.app"
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = 4
+        versionName = "1.0.3"
         ndk {
             // Ship every ABI Android 8.0+ devices and emulators use (32/64-bit ARM and x86)
             // so the release APK installs on any device or AVD.
