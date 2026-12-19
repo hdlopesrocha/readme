@@ -266,10 +266,10 @@ export const docs = [
 ];
 
 export const verification = [
-  '66 JVM unit tests, 0 failures',
-  '26 instrumented tests passing together on Android 15 (API 35) x86_64',
+  '72 JVM unit tests, 0 failures',
+  '29 instrumented tests passing together on Android 15 (API 35) x86_64',
   'Real FTS5 active through bundled SQLite 2.5.2',
   'End-to-end Google TTS: buffered Media3 + streaming with 52 precise ranges',
   'Real 11-page paper: 8 clean sections, title & citations excluded',
-  '4 automated Compose viewer-flow tests',
+  '7 automated Compose viewer-flow tests (pinch zoom, page restore, TTS seek)',
 ];
