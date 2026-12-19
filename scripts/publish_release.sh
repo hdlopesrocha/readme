@@ -49,19 +49,21 @@ echo "$SIGNER_OUT" | sed -n '1,14p'
 V1_OUT="$("$APKSIGNER" verify --min-sdk-version 23 --max-sdk-version 23 --verbose "$APK_SRC")"
 printf '%s\n' "$V1_OUT" | sed -n '1,5p'
 for scheme in "v2 scheme (APK Signature Scheme v2): true" "v3 scheme (APK Signature Scheme v3): true"; do
-  printf '%s\n' "$SIGNER_OUT" | grep -Fq "Verified using $scheme" || {
+  grep -Fq "Verified using $scheme" <<< "$SIGNER_OUT" || {
     echo "APK verification missing scheme: $scheme" >&2
     exit 1
   }
 done
-printf '%s\n' "$V1_OUT" | grep -Fq "Verified using v1 scheme (JAR signing): true" || {
+# Use a here-string (not a pipe) with set -o pipefail: grep -q exits on the first match,
+# which can otherwise SIGPIPE printf and make the pipeline look like a failure.
+grep -Fq "Verified using v1 scheme (JAR signing): true" <<< "$V1_OUT" || {
   echo "APK verification missing v1 (JAR) signature" >&2
   exit 1
 }
 "$ZIPALIGN" -c 4 "$APK_SRC"
 echo "zipalign: OK"
 
-if "$AAPT" dump xmltree "$APK_SRC" AndroidManifest.xml | grep -q 'android:debuggable'; then
+if "$AAPT" dump xmltree "$APK_SRC" AndroidManifest.xml | grep -F 'android:debuggable' >/dev/null; then
   echo "Release APK is marked debuggable. Aborting." >&2
   exit 1
 fi
@@ -141,10 +143,12 @@ no \`INTERNET\` permission.
   snippets, accent-insensitive history, automatic LIKE fallback.
 - **Annotations and bookmarks:** highlights, notes, page/passage/TTS bookmarks, reading
   progress, favourites and recents.
-- **Reading experience:** focal-point two-finger pinch zoom and pan in continuous, single-page
-  and two-page modes; the current page is saved when leaving or backgrounding the viewer and
-  restored on reopen; TTS can seek to the current PDF page from the viewer menu or TTS bar;
-  stable tile keys and page aspect ratios keep scrolling free of flicker.
+- **Reading experience:** a visible **Read aloud** button in the PDF viewer toolbar starts TTS
+  at the current page (and pauses/resumes an active session); focal-point two-finger pinch
+  zoom and pan in continuous, single-page and two-page modes; the current page is saved when
+  leaving or backgrounding the viewer and restored on reopen; TTS can seek to the current PDF
+  page from the viewer menu or TTS bar; stable tile keys and page aspect ratios keep scrolling
+  free of flicker.
 - **Architecture:** 18 Gradle modules, Clean Architecture + MVVM, Hilt, Room, DataStore, SAF,
   \`PriorityProcessingCoordinator\` (P0–P5, per-lane permits, bounded queues), WorkManager workers.
 
@@ -184,10 +188,11 @@ to the newest published ${APK_LATEST} asset.
   debuggable; version ${VERSION} (${VERSION_CODE}); SDK ${MIN_SDK}/${TARGET_SDK}; ABIs
   ${NATIVE_CODE}; no \`INTERNET\` permission.
 - 74 JVM unit tests pass (including six zoom/pan math tests and phrase-safe TTS chunking
-  tests); 29 instrumented tests pass together on the Android 15 (API 35, x86_64) emulator (database/FTS5, PDF engines,
-  letter-spaced headings, OCR, Media3 playback, end-to-end TTS buffered and streaming,
-  benchmarks, Compose UI smoke and viewer flows — including two-finger pinch zoom, page
-  save/restore and TTS seek-to-page — plus optional real-paper verification).
+  tests); 30 instrumented tests pass together on the Android 15 (API 35, x86_64) emulator
+  (database/FTS5, PDF engines, letter-spaced headings, OCR, Media3 playback, end-to-end TTS
+  buffered and streaming, benchmarks, Compose UI smoke and viewer flows — including the
+  toolbar Read aloud button, two-finger pinch zoom, page save/restore and TTS seek-to-page —
+  plus optional real-paper verification).
 - LaTeX reports in \`docs/\`: architecture (23 pp), implementation (13 pp),
   performance (6 pp) compiled to PDF.
 

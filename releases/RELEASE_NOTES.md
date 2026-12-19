@@ -1,15 +1,15 @@
-# PDF Reader — v1.0.3 Release
+# PDF Reader — v1.0.4 Release
 
-**Tag:** `v1.0.3`
+**Tag:** `v1.0.4`
 **Package:** `com.pdfreader.app`
-**Version:** `1.0.3` (versionCode `4`)
+**Version:** `1.0.4` (versionCode `5`)
 **Min SDK:** 26 (Android 8.0) · **Target/Compile SDK:** 35 (Android 15)
 **Native ABIs:** arm64-v8a armeabi-v7a x86 x86_64
 **Build type:** Release, `debuggable=false`, signed with APK Signature Scheme v1 (JAR) + v2 + v3 and 4-byte zipaligned.
 
 **Web showcase:** https://hdlopesrocha.github.io/readme/
 **Source repository:** https://github.com/hdlopesrocha/readme
-**Release page:** https://github.com/hdlopesrocha/readme/releases/tag/v1.0.3
+**Release page:** https://github.com/hdlopesrocha/readme/releases/tag/v1.0.4
 
 ## What is PDF Reader?
 
@@ -41,10 +41,12 @@ no `INTERNET` permission.
   snippets, accent-insensitive history, automatic LIKE fallback.
 - **Annotations and bookmarks:** highlights, notes, page/passage/TTS bookmarks, reading
   progress, favourites and recents.
-- **Reading experience:** focal-point two-finger pinch zoom and pan in continuous, single-page
-  and two-page modes; the current page is saved when leaving or backgrounding the viewer and
-  restored on reopen; TTS can seek to the current PDF page from the viewer menu or TTS bar;
-  stable tile keys and page aspect ratios keep scrolling free of flicker.
+- **Reading experience:** a visible **Read aloud** button in the PDF viewer toolbar starts TTS
+  at the current page (and pauses/resumes an active session); focal-point two-finger pinch
+  zoom and pan in continuous, single-page and two-page modes; the current page is saved when
+  leaving or backgrounding the viewer and restored on reopen; TTS can seek to the current PDF
+  page from the viewer menu or TTS bar; stable tile keys and page aspect ratios keep scrolling
+  free of flicker.
 - **Architecture:** 18 Gradle modules, Clean Architecture + MVVM, Hilt, Room, DataStore, SAF,
   `PriorityProcessingCoordinator` (P0–P5, per-lane permits, bounded queues), WorkManager workers.
 
@@ -52,17 +54,17 @@ no `INTERNET` permission.
 
 | File | Purpose | Size | SHA-256 |
 |---|---|---|---|
-| `PDFReader-v1.0.3.apk` | Signed, zipaligned APK pinned to this release | 59868469 B (57.10 MB; 58465 KB) | `edbf349d83aa62d72a3c9d8c288fb6047f3f389bba4574bba8ae4036811768f9` |
-| `PDFReader-latest.apk` | Byte-identical “latest” alias of the APK | 59868469 B (57.10 MB; 58465 KB) | `edbf349d83aa62d72a3c9d8c288fb6047f3f389bba4574bba8ae4036811768f9` |
+| `PDFReader-v1.0.4.apk` | Signed, zipaligned APK pinned to this release | 59870278 B (57.10 MB; 58467 KB) | `7342773c1152f80680b282da7b2098b725c1245008883ac97353d1e2f5ef0092` |
+| `PDFReader-latest.apk` | Byte-identical “latest” alias of the APK | 59870278 B (57.10 MB; 58467 KB) | `7342773c1152f80680b282da7b2098b725c1245008883ac97353d1e2f5ef0092` |
 | `SHA256SUMS` | Machine-readable checksums | — | — |
 | `RELEASE_NOTES.md` | This file | — | — |
 
 ### Direct download URLs
 
-- Versioned APK: `https://github.com/hdlopesrocha/readme/releases/download/v1.0.3/PDFReader-v1.0.3.apk`
+- Versioned APK: `https://github.com/hdlopesrocha/readme/releases/download/v1.0.4/PDFReader-v1.0.4.apk`
 - Latest alias: `https://github.com/hdlopesrocha/readme/releases/latest/download/PDFReader-latest.apk`
-- Checksums: `https://github.com/hdlopesrocha/readme/releases/download/v1.0.3/SHA256SUMS`
-- Release notes: `https://github.com/hdlopesrocha/readme/releases/download/v1.0.3/RELEASE_NOTES.md`
+- Checksums: `https://github.com/hdlopesrocha/readme/releases/download/v1.0.4/SHA256SUMS`
+- Release notes: `https://github.com/hdlopesrocha/readme/releases/download/v1.0.4/RELEASE_NOTES.md`
 
 `https://github.com/hdlopesrocha/readme/releases/latest/download/PDFReader-latest.apk` always resolves
 to the newest published PDFReader-latest.apk asset.
@@ -81,13 +83,14 @@ to the newest published PDFReader-latest.apk asset.
 
 - `./scripts/publish_release.sh` → `:app:assembleRelease` succeeded; `apksigner verify`
   → Verifies (v1 with `--min-sdk-version 23`, v2, v3); `zipalign -c 4` → OK; manifest not
-  debuggable; version 1.0.3 (4); SDK 26/35; ABIs
+  debuggable; version 1.0.4 (5); SDK 26/35; ABIs
   arm64-v8a armeabi-v7a x86 x86_64; no `INTERNET` permission.
 - 74 JVM unit tests pass (including six zoom/pan math tests and phrase-safe TTS chunking
-  tests); 29 instrumented tests pass together on the Android 15 (API 35, x86_64) emulator (database/FTS5, PDF engines,
-  letter-spaced headings, OCR, Media3 playback, end-to-end TTS buffered and streaming,
-  benchmarks, Compose UI smoke and viewer flows — including two-finger pinch zoom, page
-  save/restore and TTS seek-to-page — plus optional real-paper verification).
+  tests); 30 instrumented tests pass together on the Android 15 (API 35, x86_64) emulator
+  (database/FTS5, PDF engines, letter-spaced headings, OCR, Media3 playback, end-to-end TTS
+  buffered and streaming, benchmarks, Compose UI smoke and viewer flows — including the
+  toolbar Read aloud button, two-finger pinch zoom, page save/restore and TTS seek-to-page —
+  plus optional real-paper verification).
 - LaTeX reports in `docs/`: architecture (23 pp), implementation (13 pp),
   performance (6 pp) compiled to PDF.
 
