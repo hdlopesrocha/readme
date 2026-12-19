@@ -48,6 +48,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Close
@@ -248,6 +249,8 @@ fun ViewerScreen(
     }
 
     val ttsForDoc = tts.documentId != null && tts.documentId == state.document?.id
+    val ttsActiveForDoc = ttsForDoc && tts.isActive
+    val ttsReading = ttsForDoc && (tts.status == TtsPortStatus.PLAYING || tts.status == TtsPortStatus.PREPARING)
     val showTtsBar = ttsForDoc && (tts.isActive || tts.status == TtsPortStatus.ERROR)
     val selectedBlock = state.selectedBlock
     val selectedPage = state.selectedBlockPage
@@ -278,6 +281,27 @@ fun ViewerScreen(
                     }
                 },
                 actions = {
+                    // Visible read-aloud entry point: starts TTS at the current PDF page (or
+                    // pauses/resumes an active session for this document).
+                    IconButton(
+                        onClick = {
+                            if (ttsActiveForDoc) viewModel.ttsTogglePlayPause() else viewModel.ttsSeekToCurrentPage()
+                        },
+                    ) {
+                        Icon(
+                            imageVector = when {
+                                ttsReading -> Icons.Filled.Pause
+                                ttsActiveForDoc -> Icons.Filled.PlayArrow
+                                else -> Icons.AutoMirrored.Filled.VolumeUp
+                            },
+                            contentDescription = when {
+                                ttsReading -> "Pause reading aloud"
+                                ttsActiveForDoc -> "Resume reading aloud"
+                                else -> "Read aloud"
+                            },
+                            tint = if (ttsActiveForDoc) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     IconButton(onClick = { showSearch = true }) { Icon(Icons.Filled.Search, contentDescription = "Search in document") }
                     IconButton(onClick = { viewModel.addPageBookmark() }) {
                         val hasPageBookmark = state.bookmarks.any { it.pageIndex == state.currentPage && it.kind == BookmarkKind.PAGE }
