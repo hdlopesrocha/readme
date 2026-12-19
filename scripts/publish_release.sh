@@ -44,6 +44,20 @@ APK_LATEST="PDFReader-latest.apk"
 echo "==> Verifying APK signature and alignment"
 SIGNER_OUT="$("$APKSIGNER" verify --verbose --print-certs "$APK_SRC")"
 echo "$SIGNER_OUT" | sed -n '1,14p'
+# The device target (minSdk 26) verifies v2/v3; additionally force the JAR (v1) path
+# with a lower min-sdk so installers/tools that only understand v1 accept the APK too.
+V1_OUT="$("$APKSIGNER" verify --min-sdk-version 23 --max-sdk-version 23 --verbose "$APK_SRC")"
+printf '%s\n' "$V1_OUT" | sed -n '1,5p'
+for scheme in "v2 scheme (APK Signature Scheme v2): true" "v3 scheme (APK Signature Scheme v3): true"; do
+  printf '%s\n' "$SIGNER_OUT" | grep -Fq "Verified using $scheme" || {
+    echo "APK verification missing scheme: $scheme" >&2
+    exit 1
+  }
+done
+printf '%s\n' "$V1_OUT" | grep -Fq "Verified using v1 scheme (JAR signing): true" || {
+  echo "APK verification missing v1 (JAR) signature" >&2
+  exit 1
+}
 "$ZIPALIGN" -c 4 "$APK_SRC"
 echo "zipalign: OK"
 
@@ -91,7 +105,7 @@ cat > releases/RELEASE_NOTES.md <<EOF
 **Version:** \`${VERSION}\` (versionCode \`${VERSION_CODE}\`)
 **Min SDK:** ${MIN_SDK} (Android 8.0) · **Target/Compile SDK:** ${TARGET_SDK} (Android 15)
 **Native ABIs:** ${NATIVE_CODE}
-**Build type:** Release, \`debuggable=false\`, signed (APK Signature Scheme v2) and 4-byte zipaligned.
+**Build type:** Release, \`debuggable=false\`, signed with APK Signature Scheme v1 (JAR) + v2 + v3 and 4-byte zipaligned.
 
 **Web showcase:** https://hdlopesrocha.github.io/readme/
 **Source repository:** https://github.com/hdlopesrocha/readme
@@ -151,7 +165,7 @@ to the newest published ${APK_LATEST} asset.
 - **Key:** RSA 4096, PKCS#12 keystore \`keystore/pdfreader-release.jks\`, alias \`pdfreader\`,
   validity 10,000 days. The keystore and \`keystore.properties\` are git-ignored and kept
   private — **back them up**; future APKs installed over this release must use the same key.
-- **APK signature scheme:** v2 verified by \`apksigner\`; 4-byte zipalign verified.
+- **APK signature schemes:** v1 (JAR), v2 and v3 all verified by \`apksigner\`; 4-byte zipalign verified. Android 8+ verifies with v2/v3; v1 is also valid for legacy installers and tools.
 - **APK signer certificate DN:** \`${CERT_DN}\`
 - **APK signer certificate SHA-256:** \`${CERT_SHA256}\`
 - **APK signer certificate SHA-1:** \`${CERT_SHA1}\`
@@ -159,8 +173,9 @@ to the newest published ${APK_LATEST} asset.
 ## Verification performed for this release
 
 - \`./scripts/publish_release.sh\` → \`:app:assembleRelease\` succeeded; \`apksigner verify\`
-  → Verifies (v2); \`zipalign -c 4\` → OK; manifest not debuggable; version ${VERSION}
-  (${VERSION_CODE}); SDK ${MIN_SDK}/${TARGET_SDK}; ABIs ${NATIVE_CODE}; no \`INTERNET\` permission.
+  → Verifies (v1 with \`--min-sdk-version 23\`, v2, v3); \`zipalign -c 4\` → OK; manifest not
+  debuggable; version ${VERSION} (${VERSION_CODE}); SDK ${MIN_SDK}/${TARGET_SDK}; ABIs
+  ${NATIVE_CODE}; no \`INTERNET\` permission.
 - 66 JVM unit tests pass; 26 instrumented tests pass together on the Android 15 (API 35,
   x86_64) emulator (database/FTS5, PDF engines, letter-spaced headings, OCR, Media3 playback,
   end-to-end TTS buffered and streaming, benchmarks, Compose UI smoke and viewer flows,

@@ -20,13 +20,12 @@ android {
 
     defaultConfig {
         applicationId = "com.pdfreader.app"
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
         ndk {
-            // arm64-v8a covers physical Android devices; x86_64 covers the emulator used by
-            // the instrumented test suite. Limiting the ABIs also keeps the staged release
-            // APK below GitHub's 100 MB per-file limit.
-            abiFilters += listOf("arm64-v8a", "x86_64")
+            // Ship every ABI Android 8.0+ devices and emulators use (32/64-bit ARM and x86)
+            // so the release APK installs on any device or AVD.
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
         }
     }
 
@@ -38,6 +37,13 @@ android {
                 keyAlias = keystoreProperties.getProperty("keyAlias")
                 keyPassword = keystoreProperties.getProperty("keyPassword")
             }
+            // Sign with the JAR scheme as well as v2 and v3 so installers and verification
+            // tools that only understand v1 (or require v3) accept the APK too.
+            isV1SigningEnabled = true
+            isV2SigningEnabled = true
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
         }
     }
 
@@ -49,6 +55,15 @@ android {
             if (keystorePropertiesFile.exists()) {
                 signingConfig = signingConfigs.getByName("release")
             }
+        }
+    }
+
+    packaging {
+        jniLibs {
+            // Compress the four-ABI native libraries inside the APK and extract them on
+            // install. This keeps the committed release APK well under GitHub's 100 MB
+            // per-file limit while supporting every ABI.
+            useLegacyPackaging = true
         }
     }
 
