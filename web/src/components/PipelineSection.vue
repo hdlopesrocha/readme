@@ -64,10 +64,9 @@ const stack = [
     <div class="container">
       <div class="section-head" v-reveal>
         <span class="eyebrow">Under the hood</span>
-        <h2 class="section-title">Clean architecture in <em>18 Gradle modules.</em></h2>
+        <h2 class="section-title">Clean architecture in <em>19 Gradle modules.</em></h2>
         <p class="section-lead">
-          One app module, eight core modules and nine feature modules wired with Hilt, following
-          Clean Architecture and MVVM. Every expensive operation submits to a single bounded
+          One app module, eight core modules and ten feature modules (including the spatial reader) wired with Hilt, following Clean Architecture and MVVM. Every expensive operation submits to a single bounded
           priority coordinator, and persistent work survives process death through WorkManager.
         </p>
       </div>
@@ -116,7 +115,7 @@ const stack = [
       <div class="modules" v-reveal>
         <div class="modules__head">
           <span class="mono"><Layers3 :size="14" /> MODULE MAP</span>
-          <span class="mono">18 Gradle modules · 81 Kotlin source files in main</span>
+          <span class="mono">19 Gradle modules · 98 Kotlin source files in main</span>
         </div>
         <div class="modules__grid">
           <div v-for="group in moduleGroups" :key="group.name" class="modules__group" :class="`modules__group--${group.tone}`">

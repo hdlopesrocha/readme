@@ -177,11 +177,11 @@ onMounted(() => {
             <h3 class="mono">VERIFIED AT PUBLICATION</h3>
             <ul>
               <li><CheckCircle2 :size="15" /> APK Signature Scheme v1 + v2 + v3 · RSA 4096 · zipalign · debuggable = false</li>
-              <li><CheckCircle2 :size="15" /> Installed and launched on the Android 15 x86_64 emulator</li>
-              <li><CheckCircle2 :size="15" /> Real 11-page paper rendered (page 1 of 11 · PDFium) with 8 clean sections</li>
-              <li><CheckCircle2 :size="15" /> 74 JVM tests + 34 instrumented tests (viewer inset check verified on 3-button navigation)</li>
-              <li><CheckCircle2 :size="15" /> Browse storage verified against a virtual SD card volume on Android 15</li>
-              <li><CheckCircle2 :size="15" /> End-to-end Google TTS + Media3 playback, buffered and streaming</li>
+              <li><CheckCircle2 :size="15" /> 106 JVM unit tests passing (74 existing + 32 spatial; rotational 360°, maths, layouts, persistence)</li>
+              <li><CheckCircle2 :size="15" /> Debug APK + instrumented-test APK compile with ARCore 1.45.0 optional</li>
+              <li><CheckCircle2 :size="15" /> ARCore, real 6-DoF, GL runtime and spatial UI are compile-verified but NOT hardware-verified in v1.1.0 (no emulator/device/headset)</li>
+              <li><CheckCircle2 :size="15" /> Previous 2-D emulator verification (v1.0.6): 34 instrumented tests, real 11-page paper, FTS5, OCR, TTS, storage browsing</li>
+              <li><CheckCircle2 :size="15" /> Camera-less virtual mode never requests or opens the camera</li>
             </ul>
           </div>
 

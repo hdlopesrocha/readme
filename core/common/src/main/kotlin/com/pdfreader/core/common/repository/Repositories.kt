@@ -148,4 +148,5 @@ interface PreferencesRepository {
     suspend fun setChunkLookahead(count: Int)
     suspend fun setPreferPdfium(prefer: Boolean)
     suspend fun setKeepScreenOn(enabled: Boolean)
+    suspend fun setSpatialPreferences(value: com.pdfreader.core.common.model.SpatialPreferences)
 }

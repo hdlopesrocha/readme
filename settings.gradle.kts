@@ -36,4 +36,5 @@ include(
     ":feature:annotations",
     ":feature:bookmarks",
     ":feature:settings",
+    ":feature:spatial",
 )

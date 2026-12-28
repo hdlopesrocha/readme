@@ -49,7 +49,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.pdfreader.core.common.metrics.PerformanceMetrics
 import com.pdfreader.core.common.model.LibrarySort
+import com.pdfreader.core.common.model.PageOrientation
+import com.pdfreader.core.common.model.PagePosture
+import com.pdfreader.core.common.model.PhysicalTrackingMode
 import com.pdfreader.core.common.model.ReaderTheme
+import com.pdfreader.core.common.model.ReadingMode
+import com.pdfreader.core.common.model.RecenterBehavior
+import com.pdfreader.core.common.model.SpatialArrangement
+import com.pdfreader.core.common.model.SpatialBackground
+import com.pdfreader.core.common.model.SpatialLayoutMode
+import com.pdfreader.core.common.model.SpatialMenuPosition
+import com.pdfreader.core.common.model.SpatialNavigationMode
+import com.pdfreader.core.common.model.SpatialPreferences
 import com.pdfreader.core.common.model.ResolvedVoice
 import com.pdfreader.core.common.model.SpeechLanguage
 import com.pdfreader.core.common.model.ThemeMode
@@ -191,6 +202,7 @@ class SettingsViewModel @Inject constructor(
     fun setPreferredVoice(language: SpeechLanguage, voiceName: String?) = launchPref { preferences.setPreferredVoice(language, voiceName) }
     fun setPreferredGender(language: SpeechLanguage, gender: VoiceGender) = launchPref { preferences.setPreferredGender(language, gender) }
     fun setPreferPdfium(prefer: Boolean) = launchPref { preferences.setPreferPdfium(prefer) }
+    fun setSpatialPreferences(value: SpatialPreferences) = launchPref { preferences.setSpatialPreferences(value) }
 
     private fun launchPref(block: suspend () -> Unit) {
         viewModelScope.launch { runCatching { block() } }
@@ -249,6 +261,7 @@ fun SettingsRoute(
         onPreferredVoice = viewModel::setPreferredVoice,
         onPreferredGender = viewModel::setPreferredGender,
         onPreferPdfium = viewModel::setPreferPdfium,
+        onSpatialPrefs = viewModel::setSpatialPreferences,
         onRefreshVoices = viewModel::refreshVoices,
         onRefreshStats = viewModel::refreshStats,
         onCleanupCaches = viewModel::cleanupCaches,
@@ -276,6 +289,7 @@ fun SettingsScreen(
     onPreferredVoice: (SpeechLanguage, String?) -> Unit,
     onPreferredGender: (SpeechLanguage, VoiceGender) -> Unit,
     onPreferPdfium: (Boolean) -> Unit,
+    onSpatialPrefs: (SpatialPreferences) -> Unit,
     onRefreshVoices: () -> Unit,
     onRefreshStats: () -> Unit,
     onCleanupCaches: () -> Unit,
@@ -327,6 +341,94 @@ fun SettingsScreen(
                     Spacer(Modifier.height(10.dp))
                     Label("Default library sort")
                     ChipRow(options = LibrarySort.entries.map { it to it.label }, selected = prefs.defaultSort, onSelect = onSort)
+                }
+            }
+
+            // ---------------- Spatial reading
+            item { SettingsSection("Spatial reading") }
+            item {
+                SettingsCard {
+                    val sp = prefs.spatial
+                    Label("Reading mode")
+                    ChipRow(options = ReadingMode.entries.map { it to it.label }, selected = sp.readingMode, onSelect = { onSpatialPrefs(sp.copy(readingMode = it)) })
+                    Spacer(Modifier.height(8.dp))
+                    Label("Spatial navigation")
+                    ChipRow(options = SpatialNavigationMode.entries.map { it to it.label }, selected = sp.navigationMode, onSelect = { onSpatialPrefs(sp.copy(navigationMode = it)) })
+                    Spacer(Modifier.height(8.dp))
+                    Label("Physical tracking")
+                    ChipRow(options = PhysicalTrackingMode.entries.map { it to it.label }, selected = sp.trackingMode, onSelect = { onSpatialPrefs(sp.copy(trackingMode = it)) })
+                    Text("Automatic uses ARCore 6-DoF world tracking in AR and 3-DoF orientation tracking in camera-less virtual mode. Simulated software locomotion is never reported as physical movement.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            item {
+                SettingsCard {
+                    val sp = prefs.spatial
+                    Label("Spatial document")
+                    ChipRow(options = SpatialLayoutMode.entries.map { it to it.label }, selected = sp.layoutMode, onSelect = { onSpatialPrefs(sp.copy(layoutMode = it)) })
+                    Spacer(Modifier.height(8.dp))
+                    Label("Page arrangement")
+                    ChipRow(options = SpatialArrangement.entries.map { it to it.label }, selected = sp.arrangement, onSelect = { onSpatialPrefs(sp.copy(arrangement = it)) })
+                    Spacer(Modifier.height(8.dp))
+                    Label("Page posture")
+                    ChipRow(options = PagePosture.entries.map { it to it.label }, selected = sp.pagePosture, onSelect = { onSpatialPrefs(sp.copy(pagePosture = it)) })
+                    Spacer(Modifier.height(8.dp))
+                    Label("Page orientation")
+                    ChipRow(options = PageOrientation.entries.map { it to it.label }, selected = sp.pageOrientation, onSelect = { onSpatialPrefs(sp.copy(pageOrientation = it)) })
+                    Spacer(Modifier.height(8.dp))
+                    SpatialSlider("Default reading distance: ${String.format(Locale.US, "%.2f", sp.defaultDistanceMeters)} m", sp.defaultDistanceMeters, 0.35f..4f) {
+                        onSpatialPrefs(sp.copy(defaultDistanceMeters = it))
+                    }
+                    SpatialSlider("Default page height: ${String.format(Locale.US, "%.2f", sp.defaultHeightMeters)} m", sp.defaultHeightMeters, 0.2f..2f) {
+                        onSpatialPrefs(sp.copy(defaultHeightMeters = it))
+                    }
+                    SpatialSlider("Page scale: ${String.format(Locale.US, "%.2f", sp.pageScale)}×", sp.pageScale, 0.25f..3f) {
+                        onSpatialPrefs(sp.copy(pageScale = it))
+                    }
+                }
+            }
+            item {
+                SettingsCard {
+                    val sp = prefs.spatial
+                    Label("Rotation 360°")
+                    SpatialSlider("Degrees per page: ${sp.degreesPerPage.toInt()}°", sp.degreesPerPage, 10f..180f) {
+                        onSpatialPrefs(sp.copy(degreesPerPage = it))
+                    }
+                    SpatialSlider("Rotation sensitivity: ${String.format(Locale.US, "%.2f", sp.rotationSensitivity)}×", sp.rotationSensitivity, 0.25f..2f) {
+                        onSpatialPrefs(sp.copy(rotationSensitivity = it))
+                    }
+                    SpatialSlider("Movement speed: ${String.format(Locale.US, "%.2f", sp.navigationSpeed)}×", sp.navigationSpeed, 0.25f..3f) {
+                        onSpatialPrefs(sp.copy(navigationSpeed = it))
+                    }
+                    SpatialSlider("Transition duration: ${sp.transitionDurationMs} ms", sp.transitionDurationMs.toFloat(), 0f..1000f) {
+                        onSpatialPrefs(sp.copy(transitionDurationMs = it.toInt()))
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Haptic feedback", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        Switch(checked = sp.hapticFeedback, onCheckedChange = { onSpatialPrefs(sp.copy(hapticFeedback = it)) })
+                    }
+                    Text("Calibration and recentring are available inside the spatial menu without changing the current page.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            item {
+                SettingsCard {
+                    val sp = prefs.spatial
+                    Label("Spatial interface")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Show spatial menu", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        Switch(checked = sp.menuVisible, onCheckedChange = { onSpatialPrefs(sp.copy(menuVisible = it)) })
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Contextual controls", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        Switch(checked = sp.contextualControls, onCheckedChange = { onSpatialPrefs(sp.copy(contextualControls = it)) })
+                    }
+                    Label("Menu position")
+                    ChipRow(options = SpatialMenuPosition.entries.map { it to it.label }, selected = sp.menuPosition, onSelect = { onSpatialPrefs(sp.copy(menuPosition = it)) })
+                    Spacer(Modifier.height(6.dp))
+                    Label("Recentre behaviour")
+                    ChipRow(options = RecenterBehavior.entries.map { it to it.label }, selected = sp.recenterBehavior, onSelect = { onSpatialPrefs(sp.copy(recenterBehavior = it)) })
+                    Spacer(Modifier.height(6.dp))
+                    Label("Virtual background")
+                    ChipRow(options = SpatialBackground.entries.map { it to it.label }, selected = sp.background, onSelect = { onSpatialPrefs(sp.copy(background = it)) })
                 }
             }
 
@@ -505,7 +607,7 @@ fun SettingsScreen(
 
             item {
                 Text(
-                    "PDF Reader 1.0.0 · Offline-first: PDF rendering, OCR, text-to-speech, structure detection and search run entirely on this device. No network permission is requested.",
+                    "PDF Reader · Offline-first: PDF rendering, OCR, text-to-speech, structure detection, search and spatial reading run entirely on this device. No network permission is requested.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
@@ -532,6 +634,18 @@ fun SettingsScreen(
             dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
         )
     }
+}
+
+@Composable
+private fun SpatialSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
+    var local by remember(value) { mutableStateOf(value) }
+    Text(label, style = MaterialTheme.typography.labelSmall)
+    Slider(
+        value = local.coerceIn(range.start, range.endInclusive),
+        onValueChange = { local = it },
+        onValueChangeFinished = { onChange(local) },
+        valueRange = range,
+    )
 }
 
 @Composable

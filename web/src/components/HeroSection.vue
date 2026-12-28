@@ -8,10 +8,10 @@ defineProps({
 });
 
 const proof = [
-  { value: '18', label: 'Gradle modules' },
-  { value: '18.8k', label: 'lines of Kotlin (main)' },
-  { value: '74 + 34', label: 'JVM + device tests' },
-  { value: '8 / 8', label: 'clean sections on a real paper' },
+  { value: '19', label: 'Gradle modules' },
+  { value: '25.1k', label: 'lines of Kotlin (main)' },
+  { value: '106', label: 'JVM unit tests · 0 failures' },
+  { value: 'AR + VR', label: 'spatial reading · 360° nav' },
 ];
 </script>
 
@@ -27,7 +27,8 @@ const proof = [
           PDF Reader renders, understands, searches and narrates PDF documents without a
           network connection: PDFium tile rendering, PDFBox text and structure analysis,
           ML Kit OCR, incremental text-to-speech in strict pt-PT / en-US / en-GB voices,
-          SQLite FTS5 search, highlights and bookmarks.
+          SQLite FTS5 search, highlights and bookmarks — plus ARCore and camera-less immersive
+          spatial reading with optional rotational 360° navigation.
         </p>
 
         <div class="hero__cta">

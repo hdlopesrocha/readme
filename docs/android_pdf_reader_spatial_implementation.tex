@@ -1,0 +1,475 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage[htt]{hyphenat}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{enumitem}
+\usepackage{listings}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{microtype}
+
+\definecolor{accent}{HTML}{1F4E79}
+\definecolor{codebg}{HTML}{F5F6F8}
+\hypersetup{colorlinks=true,linkcolor=accent,urlcolor=accent,citecolor=accent}
+\titleformat{\section}{\Large\bfseries\color{accent}}{\thesection}{0.7em}{}
+\titleformat{\subsection}{\large\bfseries\color{accent!85!black}}{\thesubsection}{0.6em}{}
+\titleformat{\subsubsection}{\normalsize\bfseries}{\thesubsubsection}{0.5em}{}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small PDF Reader --- Spatial Implementation Report}
+\fancyhead[R]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\lstdefinelanguage{Kotlin}{
+  morekeywords={interface,data,class,val,var,fun,suspend,enum,object,import,package,override,private,return,if,else,when,null,true,false,is,in},
+  sensitive=true,
+  morecomment=[l]{//},
+  morecomment=[s]{/*}{*/},
+  morestring=[b]"
+}
+\lstset{
+  language=Kotlin,
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{codebg},
+  frame=single,
+  rulecolor=\color{gray!40},
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false
+}
+
+\newcommand{\code}[1]{\texttt{#1}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\setlength{\emergencystretch}{3em}
+
+\title{\vspace{-1.2cm}\textbf{\color{accent}Native Android PDF Reader}\\[0.3em]
+\large Spatial Implementation Report\\[0.2em]
+\normalsize AR, camera-less immersive reading, 6-DoF navigation and rotational 360$^\circ$ navigation}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{28 December 2026 \quad\textbar\quad Companion to \code{android\_pdf\_reader\_spatial\_architecture.tex}}
+
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+\thispagestyle{fancy}
+
+\begin{abstract}
+This report documents the implementation of the spatial reading extension described in the
+pre-implementation spatial architecture report. The existing standard PDF reader is
+preserved; one new module (\code{feature:spatial}) adds an ARCore augmented-reality reader,
+a camera-less immersive virtual reader, six-degree-of-freedom camera navigation, per-page
+spatial management, lazy GLES~2.0 page rendering with bounded caching, an optional
+relative-yaw rotational 360$^\circ$ navigation system and a collapsible spatial interaction
+menu wired to the existing PDF, OCR, search, annotation, bookmark and TTS services. All
+source changes were compiled into debug and instrumented-test APKs, 106 JVM unit tests pass
+(32 new spatial tests), and a signed release APK was rebuilt and verified. No emulator,
+physical ARCore device or headset was available on this machine: ARCore world tracking,
+plane detection, anchors, the camera background, real 6-DoF physical movement and headset
+input are therefore \emph{not hardware-verified}, and this report states that boundary
+explicitly rather than claiming verification that did not occur.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+%======================================================================
+\section{Summary and feature-by-feature status}
+%======================================================================
+
+The implementation adds the spatial reader alongside the untouched standard viewer. The
+viewer toolbar and overflow menu open the spatial screen for the current document and page
+in either AR or virtual mode; the spatial screen can switch between AR and virtual and
+return to standard reading. Settings adds a spatial section persisted in the existing
+Preferences DataStore. A spatial menu covers reading, spatial controls, navigation,
+document tools, audio and environment settings.
+
+\begin{longtable}{L{4.4cm}L{2.5cm}L{2.2cm}L{5.4cm}}
+\toprule
+\textbf{Feature} & \textbf{Implemented} & \textbf{Tested} & \textbf{Verification / limitation} \\
+\midrule
+\endhead
+Standard PDF reading preserved & Yes & Unit + existing instrumented suite compile & Existing viewer, ViewModel, routes and features unchanged except the new spatial entry points and preference field. \\
+AR camera background (ARCore OES texture) & Yes & Not runtime-tested & Implemented with ARCore \code{Session}, \code{setCameraTextureName} and \code{Frame.transformCoordinates2d}; needs ARCore device verification. \\
+ARCore world tracking (6-DoF pose) & Yes & Unit maths; not hardware-tested & Camera pose read from tracked ARCore frames; no physical device available. \\
+Horizontal and vertical plane detection & Yes & Not runtime-tested & \code{PlaneFindingMode.HORIZONTAL\_AND\_VERTICAL}, subtle plane outlines, status feedback. \\
+Manual AR page placement + anchoring & Yes & Placement validation unit-tested; ARCore path not hardware-tested & Touch hit test on tracked planes, validation (distance, polygon, tracking), ARCore \code{Anchor} creation, page offset from surfaces. \\
+Page reposition / rotate / resize / height / distance & Yes & Unit-tested layout/overrides & Menu buttons, drag move mode, pinch resize and two-finger rotation; overrides per page. \\
+AR session lifecycle (pause/resume/dispose) & Yes & Compile-verified; not runtime-tested & Explicit idempotent resume/pause/close, display rotation updates, anchor detach. \\
+Camera-less immersive environment & Yes & Compile-verified; not device-tested & No camera/ARCore call in virtual mode; configurable black/deep-blue/dark-grey clear colour; no scenery. \\
+Headset support / controllers / hand tracking & Partial & Compile-verified only & Android sensor orientation plus gamepad axes/keys and centre-gaze/touch pointing. Vendor headset SDKs and hand tracking are not bundled; no headset was available. \\
+Six-DoF translation/rotation & Yes in AR; 3-DoF in virtual & Maths unit-tested; AR not hardware-tested & ARCore supplies physical position and orientation; virtual mode honestly provides 3-DoF orientation and labelled software locomotion. \\
+Physical approach/retreat \& perspective & Yes & Layout/distance math unit-tested & Pages keep world dimensions; camera movement changes perspective; software zoom is independent. \\
+Walking around documents & Yes & Layout/orientation unit-tested & World-locked pages stay fixed in world space; AR anchor keeps placement stable while the device moves. \\
+World-Locked / Reader-Facing posture & Yes & Unit-tested & Switchable and persisted; reader-facing yaw-billboards each frame without changing position. \\
+Spatial boundaries & Partial & Placement validation unit-tested & Validates detected plane, tracking, distance and polygon; offsets pages from surfaces. No arbitrary mesh collision detection is claimed. \\
+Page layouts (single/double/continuous) & Yes & Unit-tested & Spatial layout engine; bounded page window. \\
+Circular 360$^\circ$ navigation & Yes & 12 unit tests & Relative yaw, clockwise next, counterclockwise previous, configurable degrees per page, wrap, debounce, discontinuity, pause/tracking re-anchor, drift. \\
+Rotation calibration/recentring/settings & Yes & Persistence unit-tested; rotational tests & Calibration never changes the current page; settings persisted; recentre does not move physical position. \\
+Spatial PDF tools (render, TOC, thumbs, go-to) & Yes & Compile-verified & Reuses existing engine, structure provider, previews, repositories. \\
+Search with spatial highlights & Yes & Unit-level/compile-verified & Existing FTS5 search repository; result jumps to page and highlights block quads. \\
+Annotation/bookmark/note/copy integration & Yes & Existing repositories + compile-verified & Tap block selection action bar with highlight colours, note, passage bookmark, copy; overlays render on spatial pages. \\
+OCR integration & Yes & Reuses existing provider; compile-verified & OCR button calls \code{DocumentTextProvider.ensurePageText(allowOcr=true)}. \\
+TTS integration (play/pause/stop/speed/voice/highlight/follow) & Yes & Reuses existing TTS port + compile-verified & Spatial TTS bar, menu controls, strict voice picker, overlay of TTS highlight boxes, optional page following; audio is independent of camera/sensors. \\
+Persistence & Yes & Unit-tested (fake repo); DataStore compile-verified & Spatial settings in DataStore; reading progress, annotations, bookmarks, search state in existing repositories. \\
+Spatial menu (all specified sections) & Yes & Compile-verified & Collapsible, repositionable, not permanently over the page; all controls call real ViewModel/engine/repository operations. \\
+Touch/pinch/swipe/gestures & Yes & Compile-verified & Tap picking/placement, pinch resize, two-finger rotate, drag move mode, configurable swipe navigation, directional locomotion. \\
+Gamepad/controller input & Partial & Compile-verified only & Axes/hat move virtual camera; L1/R1 or D-pad left/right change page; A/centre taps; Start/Menu toggles menu. No real controller/headset test. \\
+Performance/memory strategy & Yes & Architecture; code-verified; no device profiling & Bounded page window, 1024/512 px textures, byte-bounded LRU with trim handling, adjacent prefetch, GL texture eviction. No physical-device AR frame timing measured. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Hardware verification statement.} This machine has no Android emulator image,
+attached device or headset (\code{adb devices} lists no devices and only the SDK
+platform/build-tools are installed). The following are therefore \emph{implemented and
+compile-verified, but not verified on hardware}: ARCore camera permission/install flow,
+ARCore session startup, camera background rendering, plane detection, world tracking and
+recovery, AR anchors, real physical 6-DoF approach/retreat and lateral/vertical movement,
+headset orientation/controllers, on-device GL rendering, and on-device touch/gamepad
+interaction. Unit tests with simulated data verify the mathematics and state machines, not
+the hardware or ARCore runtime. Standard reading regression verification also consists of
+JVM tests and APK/instrumented-test compilation in this session (no emulator was available
+to re-run the instrumented suite).
+
+%======================================================================
+\section{Architecture decisions and implemented modules}
+%======================================================================
+
+One new Gradle module, \code{feature:spatial}, brings the project to 19 modules. It depends on
+\code{core:common}, \code{core:pdf-engine}, \code{core:design-system}, lifecycle,
+\code{activity-compose}, Hilt navigation and \code{com.google.ar:core:1.45.0} (chosen for
+compatibility with \code{compileSdk 35}). No WebXR, browser rendering, Vulkan, new rendering
+engine, cloud dependency or network permission was introduced; the manifest keeps the
+existing \code{tools:node="remove"} for \code{INTERNET}. ARCore is declared optional
+(\code{com.google.ar.core = optional}), the camera and AR hardware features are
+\code{required=false}, and the app remains installable on non-ARCore devices. The camera
+permission is requested only when the user selects AR mode; standard and virtual reading
+never request or open the camera.
+
+\code{core:common} gains spatial models and persisted preferences
+(\code{Spatial.kt}): reading mode (standard/AR/virtual), spatial navigation mode
+(standard/swipe/directional/rotational 360$^\circ$), physical tracking mode
+(automatic/6-DoF/orientation-only), world-locked/reader-facing posture, page orientation,
+single/double/continuous layout, standard/circular arrangement, default distance, default
+page height, page scale, degrees per page, rotation sensitivity, movement speed, transition
+duration, haptics, menu visibility/position/contextual controls, recentre behaviour and
+virtual background. \code{PreferencesRepository.setSpatialPreferences} persists every field
+in the existing Preferences DataStore with key read/write mapping and clamping;
+\code{UserPreferences.spatial} exposes the stored values reactively. Reading progress,
+annotations, bookmarks and search continue through the existing repositories, so progress
+is independent of the presentation mode.
+
+The spatial screen is reachable from the viewer toolbar (spatial icon) or overflow menu
+(\emph{Spatial reading} $\rightarrow$ AR or virtual). The route is
+\code{spatial/\{documentId\}?page=\{page\}\&mode=\{ar|virtual\}}. Switching modes inside the
+spatial screen updates the persisted default reading mode; returning pops back to the
+standard viewer. The settings screen has \emph{Spatial reading} cards for reading mode,
+navigation, tracking, document defaults, rotation, interface, recentre behaviour and
+background.
+
+Responsibilities are separated as follows:
+\begin{itemize}[leftmargin=1.4em,itemsep=1pt]
+  \item \code{math/SpatialMath.kt}: vectors, quaternions, poses, orientation extraction,
+        Android ENU-to-Y-up conversion, complementary pose fusion, 4$\times$4 OpenGL matrices.
+  \item \code{navigation/RotationalNavigator.kt}: pure-Kotlin relative-yaw navigation state machine.
+  \item \code{scene/SpatialScene.kt}: layouts, overrides, world resolution, picking and
+        placement validation.
+  \item \code{tracking/}: tracking state/capabilities and the camera-less
+        \code{OrientationTracker}.
+  \item \code{ar/}: ARCore availability/install/session lifecycle (\code{ArSessionManager})
+        and world/pose/plane/hit-test helpers (\code{ArWorldTracker}).
+  \item \code{render/}: bounded \code{SpatialPageCache}, \code{SpatialRenderState},
+        \code{SpatialGlRenderer} (GLES~2.0), \code{SpatialGlView} (gestures/gamepad).
+  \item \code{SpatialViewModel}: document lifecycle, scene window, tools, TTS, preferences,
+        sensor/AR event handling and persistence.
+  \item \code{SpatialScreen.kt}: Compose overlays, top status bar, spatial menu, sheets,
+        action bars and AR permission/install fallback UI.
+\end{itemize}
+
+%======================================================================
+\section{Tracking, sensor fusion and six-degree-of-freedom mathematics}
+%======================================================================
+
+World space is right-handed with $+Y$ up and $-Z$ forward at zero yaw, in metres, matching
+ARCore's camera convention. Camera and page poses are position + unit quaternion; matrices
+are column-major for OpenGL ES~2.0. Android's rotation-vector matrix uses an East-North-Up
+world frame; \code{OrientationMath.convertAndroidWorldMatrix} converts its rows into the
+app's East-Up-South frame before extracting clockwise-positive yaw, pitch and roll. This
+conversion is unit-tested with synthetic upright-facing-north and screen-up-flat matrices.
+
+\paragraph{Orientation-only tracker (camera-less).}
+\code{OrientationTracker} uses \code{SensorManager} rotation vector
+(\code{TYPE\_ROTATION\_VECTOR}, fallback \code{TYPE\_GAME\_ROTATION\_VECTOR}, then
+accelerometer + magnetometer), with gyroscope samples fused through \code{PoseFusion}
+(complementary filter with bias adaptation and discontinuity reset). Samples are capped at
+50\,Hz. The capability is explicitly \code{ORIENTATION\_3DOF}: position stays zero and the
+UI labels any virtual position change as software locomotion rather than physical tracking.
+No camera or ARCore session exists in virtual mode.
+
+\paragraph{ARCore tracker.}
+\code{ArSessionManager} checks/requests ARCore installation, creates and configures a
+\code{Session} with horizontal+vertical plane finding, latest-camera-image updates,
+disabled light estimation and continuous autofocus, binds the camera external texture on
+the GL thread, forwards display geometry/rotation, and implements idempotent
+resume/pause/close. The renderer calls \code{Session.update()} once per frame on the GL
+thread, reads the camera pose and tracking state/failure reason, reads projection matrix and
+computes field-of-view tangents for picking, reports plane outlines and exposes camera pose
+to the ViewModel through a thread-safe snapshot. Only AR mode reports
+\code{AR\_WORLD\_6DOF}; paused/stopped tracking preserves the last pose and page state and
+surfaces a tracking message.
+
+\paragraph{Physical movement versus simulated movement.}
+In AR, translation and rotation come from the ARCore camera pose: approaching a page reduces
+camera--page distance naturally through perspective. In virtual mode, rotation is physical
+3-DoF orientation; position is fixed unless the user applies directional controls/swipes or a
+gamepad, which change a virtual locomotion offset and are labelled as simulated. The
+tracking-mode setting explains the honest fallback when six degrees of freedom are requested
+in camera-less mode.
+
+%======================================================================
+\section{AR and immersive rendering}
+%======================================================================
+
+\paragraph{GLES~2.0 renderer.}
+\code{SpatialGlRenderer} draws:
+\begin{enumerate}[leftmargin=1.4em,itemsep=1pt]
+  \item in AR, the real camera feed as a full-screen external-OES-textured background using
+        ARCore's per-frame texture-coordinate transform; in virtual mode, a configurable solid
+        clear colour (black, deep blue, dark grey) with no photographic or decorative scenery;
+  \item subtle AR detected-plane outlines as placement feedback (not scenery);
+  \item each page as a single textured quad at its world transform, with a placeholder quad
+        while its bitmap is rendering;
+  \item translucent overlay quads for highlights, notes, search matches, selected block and
+        TTS sentence bounds.
+\end{enumerate}
+No per-frame Compose recomposition occurs for tracking updates: the camera pose, page list,
+overlays and workspace live in volatile fields of shared render/tracking state read on the
+GL thread. Tracking status/yaw events flow to the ViewModel through a channel.
+
+\paragraph{Page layouts and orientation behaviours.}
+\code{SpatialLayoutEngine} places pages in workspace coordinates around a reader origin:
+single page forward at the configured distance; double page as the existing spread pair
+(0 alone, then 1+2, 3+4, \dots) centred side by side; continuous as a bounded shelf of
+previous/current/next pages; circular/rotational as a ring at the configured degrees per
+page with $\theta = \delta\cdot D$, current forward, next pages to the right, previous to
+the left, and wrap-around indexing. Ring radius is derived from page width and angular
+spacing so adjacent pages do not overlap, with the default distance as minimum. Page height
+is \code{defaultHeightMeters} $\times$ \code{pageScale} $\times$ scene zoom $\times$
+per-page scale; world dimensions stay fixed as the camera moves. Landscape orientation
+rotates the page quad 90$^\circ$. Per-page overrides independently control position
+(right/up/forward), yaw/pitch/roll, scale, height and distance. \emph{World-locked} keeps
+the page's world orientation; \emph{reader-facing} recomputes an upright yaw-billboard around
+the page's fixed position every frame.
+
+\paragraph{Lazy page rendering and memory.}
+\code{SpatialPageCache} rasterises full pages through the existing \code{PdfEngine} and
+\code{PriorityProcessingCoordinator} on the RENDER lane. Only the active layout window is
+requested: current page at 1024\,px width and priority P1, window neighbours at 512\,px P3,
+plus adjacent prefetch outside the window (P3) and low-priority text-block prefetch for
+neighbour pages. The cache is an LRU keyed by document/page with a byte budget of
+heap/10 clamped to 12--32\,MB, replaces low-resolution renders when a page becomes current,
+evicts least-recently-used pages, drops non-kept pages of the document, and clears/halves on
+\code{onTrimMemory}. The renderer uploads a GL texture only when a page's version changes and
+deletes textures for pages that leave the active window. Large documents never instantiate
+every page or GPU texture.
+
+\paragraph{AR placement and anchors.}
+In AR the current page is previewed in front of the camera until placed. Tapping in
+placement mode queues a GL-thread ARCore hit test; \code{ArWorldTracker} picks a tracked
+plane hit inside the polygon (horizontal upward-facing or vertical), returns position,
+normal, distance and tracking state, and \code{PlacementValidator} rejects untracked
+surfaces, distances outside 0.25--5\,m and too-close hits. On valid placement the page is
+offset from the surface (half page height above a floor; slightly toward the camera away
+from a wall) and an ARCore \code{Anchor} is created; the renderer derives the workspace pose
+from the anchor each frame so placement stays stable while the device moves. Recentring or
+rotational page turns in AR can create a new anchor at the reading position. ARCore anchors
+and textures are detached/deleted on teardown.
+
+%======================================================================
+\section{Rotational navigation 360$^\circ$}
+%======================================================================
+
+\code{RotationalNavigator} implements relative yaw with clockwise-positive sign:
+\[
+  \Delta_k = \operatorname{wrap}_{(-180,180]}(\psi_k - \psi_{k-1}),\qquad
+  \phi_k = \phi_{k-1} + s\,\Delta_k,
+\]
+where $s$ is sensitivity. A residual accumulator commits one page transition when it
+crosses $+D$ (clockwise $\rightarrow$ next) or $-D$ (counterclockwise $\rightarrow$ previous),
+with $D$ = degrees per page (configurable 10--180$^\circ$, default 30$^\circ$); the interval is
+subtracted and the remainder clamped to $\pm D/2$. Page indices use circular modulo
+$((i \pm 1)\bmod N + N)\bmod N$, so the last wraps to the first and the first wraps
+backwards to the last. The navigator never uses magnetic north: the first sample or explicit
+calibration establishes the baseline, and any absolute heading works.
+
+Discontinuity and stability rules (all unit-tested):
+\begin{itemize}[leftmargin=1.4em,itemsep=1pt]
+  \item sample gap $>400$\,ms, single-sample jump $>45^\circ$, or angular speed
+        $>900^\circ$/s is rejected as a discontinuity and re-anchors the baseline with no
+        page change; at most one page transition is committed per accepted sample and
+        transitions are debounced by 120\,ms;
+  \item \code{pause()}/\code{onTrackingLost()} drop the sensor baseline; \code{resume(yaw)}/
+        \code{onTrackingRegained(yaw)} re-anchor without changing the current page, and
+        samples are ignored while paused/lost;
+  \item stationary drift below 0.8$^\circ$/s for 1.5\,s is bled out of the residual with a
+        bounded decay so gyro/compass drift cannot accumulate phantom pages, while deliberate
+        turns still trigger transitions;
+  \item calibration and recentre never change the current page or camera position;
+  \item a 0.05$^\circ$ threshold tolerance prevents float-boundary stalls; single-sample
+        leftovers are clamped so a large movement cannot bank multiple page skips.
+\end{itemize}
+The spatial menu exposes enable/disable through the navigation mode selector, degrees per
+page, sensitivity, movement speed, transition duration, haptic feedback, calibration and
+recentring. The scene uses the circular ring layout in rotational mode and updates the
+workspace base yaw at each committed step so the new current page occupies the forward
+reading position. In virtual mode translation changes only the locomotion position, never
+yaw; physical rotation changes only the view; software zoom changes only page scale.
+
+%======================================================================
+\section{PDF tools, spatial interaction and menu}
+%======================================================================
+
+The spatial ViewModel acquires the document through \code{PdfSessionManager}, restores the
+saved page from \code{ReadingProgressRepository}, observes document/annotations/bookmarks/
+sections/preferences, builds structure in the background and saves progress through the same
+conflated channel as the standard viewer. Tapping a page casts a camera ray using the
+current field-of-view tangents, intersects visible page planes (\code{SpatialPicker}), maps to
+normalised page coordinates and selects the smallest containing text block from
+\code{DocumentTextProvider}; the contextual action bar offers read-from-here, four highlight
+colours, note, passage bookmark and copy, all using existing Room repositories. Search uses
+\code{SearchRepository} (FTS5), jumps to the hit page and highlights matching block bounds;
+OCR calls the existing text provider with OCR allowed; thumbnails reuse
+\code{TileRenderController.loadPagePreview}; TOC reuses sections/structure; TTS uses the
+\code{TtsPlaybackPort} with play/pause/stop/seek/chunk navigation, speed, strict voice
+selection through \code{TtsVoiceCatalog} (pt-PT/en-US/en-GB only), TTS highlight overlays,
+optional follow-playback page navigation, and full audio continuing while spatial movement
+is used.
+
+The spatial menu is a repositionable translucent panel that can be hidden and is not
+permanently over the page. It includes \emph{Reading} (page indicator, previous/next, go to
+page, single/double/continuous layout, thumbnails, TOC), \emph{Spatial controls} (move mode,
+nudge directions, closer/farther, yaw/pitch/roll, resize, zoom, recentre, reset,
+world-locked/reader-facing, page orientation, AR placement), \emph{Navigation} (mode chips,
+calibrate, recentre, degrees/sensitivity/transition/speed sliders, haptics, directional
+controls or an explicit note that AR uses physical tracking),
+\emph{Document tools} (TOC, search, thumbnails, bookmarks, annotations, OCR, text selection,
+copy), \emph{Audio} (play page, play/pause, stop, chunk navigation, speed, voice picker,
+follow playback) and \emph{Environment} (AR/virtual switch, background, tracking mode, menu
+position, hide, settings, exit spatial, return to standard reading).
+
+Input: touch tap (pick/place), pinch (resize current page), two-finger rotation (page roll),
+drag in move mode, configurable swipe navigation, directional on-screen locomotion,
+device orientation, ARCore 6-DoF in AR, and gamepad axes/hat/D-pad/buttons for controllers.
+The gamepad path is the headset-compatible fallback; vendor headset SDKs and hand tracking
+are not included and require device-specific integration.
+
+%======================================================================
+\section{Automated verification}
+%======================================================================
+
+\paragraph{JVM unit tests.} \code{./gradlew test} passed: 106 unique JVM tests, 0 failures
+(74 pre-existing + 32 new spatial tests).
+\begin{longtable}{L{5.0cm}rL{8.2cm}}
+\toprule
+\textbf{Test class} & \textbf{Tests} & \textbf{Coverage} \\
+\midrule
+\endhead
+\code{RotationalNavigatorTest} & 12 & Clockwise advance/counterclockwise reversal, interval accuracy, forward/backward wrap including first/last, sensitivity, calibration independence from absolute north, time-gap discontinuity, jump discontinuity, angular-speed discontinuity, pause/tracking re-anchor, debounce, stationary drift, external page/config bounds. \\
+\code{SpatialMathTest} & 9 & Yaw/pitch/roll round-trip, clockwise yaw direction, Android ENU conversion, pose-fusion correction/reset, perspective/view matrix clip check, reader-facing orientation, ray picking hit/miss, plane placement validation (untracked/far/floor/wall). \\
+\code{SpatialSceneTest} & 8 & Physical size independent of zoom, approach/retreat distance, overrides move/rotate/scale, reader-facing position anchor, circular next-right/previous-left/non-overlap/wrap, rotational window wrap, double/continuous layouts, landscape roll. \\
+\code{SpatialPersistenceTest} & 3 & Defaults, clamping of bounded settings, preference round-trip through repository fake. \\
+\midrule
+\textbf{New spatial total} & \textbf{32} & All passing. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Build verification.}
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+  \item \code{./gradlew :app:assembleDebug :app:assembleDebugAndroidTest} --- succeeded;
+        debug APK and instrumented-test APK compile and package with ARCore merged as optional.
+  \item \code{./scripts/publish\_release.sh} --- signed release APK v1.1.0 (versionCode 8)
+        built (60{,}471{,}444 bytes, 57.67 MB), v1/v2/v3 signatures verified with
+        \code{apksigner}, 4-byte zipaligned, \code{debuggable=false}, version and SDK checks
+        passed, staged in \code{releases/PDFReader-v1.1.0.apk} and the byte-identical
+        \code{PDFReader-latest.apk} (SHA-256
+        \code{fe9a058641b7bcae515b981358e4f129171f1f4319c6b124789a42117f826e41}).
+  \item \code{cd web \&\& npm run build} --- Vue showcase built after syncing the five LaTeX
+        report PDFs and release metadata.
+\end{itemize}
+
+\paragraph{Verification boundaries.}
+\begin{longtable}{L{4.2cm}L{9.6cm}}
+\toprule
+\textbf{Verification class} & \textbf{Status in this session} \\
+\midrule
+Unit tests with simulated sensors & Passed (32 spatial tests plus 74 existing). \\
+Debug / androidTest APK compilation & Passed. \\
+Signed release APK build and signature/zipalign checks & Passed. \\
+Existing instrumented suite execution & Not run: no emulator image or device installed. \\
+ARCore-supported emulator tests & Not run: no emulator installed. \\
+Real-device AR verification & Not run: no ARCore device available. World tracking, plane detection, anchors, camera background and real 6-DoF movement remain hardware-unverified. \\
+Real headset verification & Not run: no headset available. \\
+\bottomrule
+\end{longtable}
+
+%======================================================================
+\section{Known limitations and open items}
+%======================================================================
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+  \item \textbf{AR hardware runtime not verified.} As stated throughout, ARCore session
+        startup, permission/install UI, camera background texture, plane visuals, hit tests,
+        anchors and tracking recovery compile against ARCore 1.45.0 and follow its lifecycle,
+        but were not executed on a physical ARCore device or ARCore emulator in this
+        environment. Performance and visual behaviour of AR must be validated on hardware.
+  \item \textbf{No camera-less 6-DoF positional hardware.} Ordinary Android phones provide
+        only 3-DoF orientation without a camera-based tracker. Virtual mode therefore reports
+        3-DoF orientation and offers clearly labelled software locomotion; it does not claim
+        genuine 6-DoF physical position. Headsets with native 6-DoF pose would require a
+        tracking source implementing the same interface.
+  \item \textbf{Headset/controller/hand tracking.} Headless gamepad axes/keys and gaze/touch
+        pointing are implemented as a fallback; vendor-specific headset controller and hand
+        tracking SDKs are not bundled and no headset was available to test. Haptic feedback
+        uses Compose's platform haptic feedback.
+  \item \textbf{AR collision scope.} Placement checks detected plane tracking, polygon
+        containment, distance and surface offset only; it does not perform arbitrary physical
+        collision detection against real-world geometry beyond detected planes.
+  \item \textbf{AR rotational navigation.} Rotational navigation uses the same navigator in
+        AR, driven by ARCore camera yaw; page turns in AR re-anchor the current page at the
+        reading position in front of the reader. This interaction pattern is implemented and
+        unit-tested mathematically but its subjective AR feel is unverified on hardware.
+  \item \textbf{Instrumented spatial UI tests.} Compose spatial UI/menu tests were not added
+        or run because no emulator is available; the spatial screen compiled and the
+        pre-existing instrumented test APK still compiles. Existing instrumented tests were
+        not re-executed in this session. On-device gesture, menu and GL rendering tests should
+        be added and run when a device/emulator is available.
+  \item \textbf{Device performance.} Memory bounds, lazy windowing and prefetch are
+        implemented and code-reviewed, but ARCore frame timing, thermal behaviour and GL
+        performance on mid-range physical devices were not measured here.
+\end{itemize}
+
+%======================================================================
+\section{Build and test commands}
+%======================================================================
+\begin{lstlisting}
+export JAVA_HOME=~/.jdks/jdk-21.0.13.1+2
+export ANDROID_HOME=~/android-sdk
+./gradlew test                                   # 106 JVM unit tests, 32 new spatial
+./gradlew :feature:spatial:testDebugUnitTest    # spatial tests (debug variant)
+./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+./scripts/publish_release.sh                    # signed release APK + verification
+cd web && npm ci && npm run build
+\end{lstlisting}
+LaTeX reports under \code{docs/} are compiled with \code{pdflatex} (two passes for the
+table of contents).
+
+\end{document}

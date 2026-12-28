@@ -17,6 +17,17 @@ import com.pdfreader.core.common.model.ThemeMode
 import com.pdfreader.core.common.model.TtsBackendType
 import com.pdfreader.core.common.model.UserPreferences
 import com.pdfreader.core.common.model.ViewerMode
+import com.pdfreader.core.common.model.PageOrientation
+import com.pdfreader.core.common.model.PagePosture
+import com.pdfreader.core.common.model.PhysicalTrackingMode
+import com.pdfreader.core.common.model.ReadingMode
+import com.pdfreader.core.common.model.RecenterBehavior
+import com.pdfreader.core.common.model.SpatialArrangement
+import com.pdfreader.core.common.model.SpatialBackground
+import com.pdfreader.core.common.model.SpatialLayoutMode
+import com.pdfreader.core.common.model.SpatialMenuPosition
+import com.pdfreader.core.common.model.SpatialNavigationMode
+import com.pdfreader.core.common.model.SpatialPreferences
 import com.pdfreader.core.common.model.VoiceGender
 import com.pdfreader.core.common.repository.PreferencesRepository
 import dagger.Binds
@@ -55,6 +66,27 @@ class DataStorePreferencesRepository @Inject constructor(
         val preferPdfium = booleanPreferencesKey("prefer_pdfium")
         val keepScreenOn = booleanPreferencesKey("keep_screen_on")
         val showReadingProgress = booleanPreferencesKey("show_reading_progress")
+        // Spatial reading preferences
+        val spatialReadingMode = stringPreferencesKey("spatial_reading_mode")
+        val spatialNavigationMode = stringPreferencesKey("spatial_navigation_mode")
+        val spatialTrackingMode = stringPreferencesKey("spatial_tracking_mode")
+        val spatialDefaultDistance = floatPreferencesKey("spatial_default_distance_m")
+        val spatialDefaultHeight = floatPreferencesKey("spatial_default_height_m")
+        val spatialPageScale = floatPreferencesKey("spatial_page_scale")
+        val spatialPageOrientation = stringPreferencesKey("spatial_page_orientation")
+        val spatialPagePosture = stringPreferencesKey("spatial_page_posture")
+        val spatialLayoutMode = stringPreferencesKey("spatial_layout_mode")
+        val spatialArrangement = stringPreferencesKey("spatial_arrangement")
+        val spatialDegreesPerPage = floatPreferencesKey("spatial_degrees_per_page")
+        val spatialRotationSensitivity = floatPreferencesKey("spatial_rotation_sensitivity")
+        val spatialNavigationSpeed = floatPreferencesKey("spatial_navigation_speed")
+        val spatialTransitionDuration = intPreferencesKey("spatial_transition_duration_ms")
+        val spatialHaptics = booleanPreferencesKey("spatial_haptic_feedback")
+        val spatialMenuVisible = booleanPreferencesKey("spatial_menu_visible")
+        val spatialMenuPosition = stringPreferencesKey("spatial_menu_position")
+        val spatialContextualControls = booleanPreferencesKey("spatial_contextual_controls")
+        val spatialRecenterBehavior = stringPreferencesKey("spatial_recenter_behavior")
+        val spatialBackground = stringPreferencesKey("spatial_background")
     }
 
     override val preferences: Flow<UserPreferences> = context.userPreferencesDataStore.data.map { prefs ->
@@ -80,6 +112,28 @@ class DataStorePreferencesRepository @Inject constructor(
             preferPdfium = prefs[Keys.preferPdfium] ?: defaults.preferPdfium,
             keepScreenOn = prefs[Keys.keepScreenOn] ?: defaults.keepScreenOn,
             showReadingProgress = prefs[Keys.showReadingProgress] ?: defaults.showReadingProgress,
+            spatial = SpatialPreferences(
+                readingMode = prefs[Keys.spatialReadingMode].toEnum(defaults.spatial.readingMode),
+                navigationMode = prefs[Keys.spatialNavigationMode].toEnum(defaults.spatial.navigationMode),
+                trackingMode = prefs[Keys.spatialTrackingMode].toEnum(defaults.spatial.trackingMode),
+                defaultDistanceMeters = prefs[Keys.spatialDefaultDistance] ?: defaults.spatial.defaultDistanceMeters,
+                defaultHeightMeters = prefs[Keys.spatialDefaultHeight] ?: defaults.spatial.defaultHeightMeters,
+                pageScale = prefs[Keys.spatialPageScale] ?: defaults.spatial.pageScale,
+                pageOrientation = prefs[Keys.spatialPageOrientation].toEnum(defaults.spatial.pageOrientation),
+                pagePosture = prefs[Keys.spatialPagePosture].toEnum(defaults.spatial.pagePosture),
+                layoutMode = prefs[Keys.spatialLayoutMode].toEnum(defaults.spatial.layoutMode),
+                arrangement = prefs[Keys.spatialArrangement].toEnum(defaults.spatial.arrangement),
+                degreesPerPage = prefs[Keys.spatialDegreesPerPage] ?: defaults.spatial.degreesPerPage,
+                rotationSensitivity = prefs[Keys.spatialRotationSensitivity] ?: defaults.spatial.rotationSensitivity,
+                navigationSpeed = prefs[Keys.spatialNavigationSpeed] ?: defaults.spatial.navigationSpeed,
+                transitionDurationMs = prefs[Keys.spatialTransitionDuration] ?: defaults.spatial.transitionDurationMs,
+                hapticFeedback = prefs[Keys.spatialHaptics] ?: defaults.spatial.hapticFeedback,
+                menuVisible = prefs[Keys.spatialMenuVisible] ?: defaults.spatial.menuVisible,
+                menuPosition = prefs[Keys.spatialMenuPosition].toEnum(defaults.spatial.menuPosition),
+                contextualControls = prefs[Keys.spatialContextualControls] ?: defaults.spatial.contextualControls,
+                recenterBehavior = prefs[Keys.spatialRecenterBehavior].toEnum(defaults.spatial.recenterBehavior),
+                background = prefs[Keys.spatialBackground].toEnum(defaults.spatial.background),
+            ).sanitized(),
         )
     }
 
@@ -116,6 +170,30 @@ class DataStorePreferencesRepository @Inject constructor(
     override suspend fun setChunkLookahead(count: Int) = edit { it[Keys.chunkLookahead] = count.coerceIn(1, 8) }
     override suspend fun setPreferPdfium(prefer: Boolean) = edit { it[Keys.preferPdfium] = prefer }
     override suspend fun setKeepScreenOn(enabled: Boolean) = edit { it[Keys.keepScreenOn] = enabled }
+
+    override suspend fun setSpatialPreferences(value: com.pdfreader.core.common.model.SpatialPreferences) = edit { prefs ->
+        val v = value.sanitized()
+        prefs[Keys.spatialReadingMode] = enumName(v.readingMode)
+        prefs[Keys.spatialNavigationMode] = enumName(v.navigationMode)
+        prefs[Keys.spatialTrackingMode] = enumName(v.trackingMode)
+        prefs[Keys.spatialDefaultDistance] = v.defaultDistanceMeters
+        prefs[Keys.spatialDefaultHeight] = v.defaultHeightMeters
+        prefs[Keys.spatialPageScale] = v.pageScale
+        prefs[Keys.spatialPageOrientation] = enumName(v.pageOrientation)
+        prefs[Keys.spatialPagePosture] = enumName(v.pagePosture)
+        prefs[Keys.spatialLayoutMode] = enumName(v.layoutMode)
+        prefs[Keys.spatialArrangement] = enumName(v.arrangement)
+        prefs[Keys.spatialDegreesPerPage] = v.degreesPerPage
+        prefs[Keys.spatialRotationSensitivity] = v.rotationSensitivity
+        prefs[Keys.spatialNavigationSpeed] = v.navigationSpeed
+        prefs[Keys.spatialTransitionDuration] = v.transitionDurationMs
+        prefs[Keys.spatialHaptics] = v.hapticFeedback
+        prefs[Keys.spatialMenuVisible] = v.menuVisible
+        prefs[Keys.spatialMenuPosition] = enumName(v.menuPosition)
+        prefs[Keys.spatialContextualControls] = v.contextualControls
+        prefs[Keys.spatialRecenterBehavior] = enumName(v.recenterBehavior)
+        prefs[Keys.spatialBackground] = enumName(v.background)
+    }
 
     private suspend fun edit(transform: (MutablePreferences) -> Unit) {
         context.userPreferencesDataStore.edit { prefs -> transform(prefs) }

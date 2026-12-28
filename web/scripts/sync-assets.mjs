@@ -39,7 +39,9 @@ for (const file of fs.readdirSync(webShots).filter((f) => f.endsWith('.webp')).s
 // ---- 2. LaTeX reports (PDF)
 const docs = [
   'android_pdf_reader_architecture.pdf',
+  'android_pdf_reader_spatial_architecture.pdf',
   'android_pdf_reader_implementation.pdf',
+  'android_pdf_reader_spatial_implementation.pdf',
   'android_pdf_reader_performance.pdf',
 ];
 let docCount = 0;

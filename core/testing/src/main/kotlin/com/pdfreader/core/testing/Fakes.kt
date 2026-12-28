@@ -152,6 +152,8 @@ class FakePreferencesRepository(initial: UserPreferences = UserPreferences()) : 
     override suspend fun setChunkLookahead(count: Int) = update { it.copy(chunkLookahead = count) }
     override suspend fun setPreferPdfium(prefer: Boolean) = update { it.copy(preferPdfium = prefer) }
     override suspend fun setKeepScreenOn(enabled: Boolean) = update { it.copy(keepScreenOn = enabled) }
+    override suspend fun setSpatialPreferences(value: com.pdfreader.core.common.model.SpatialPreferences) =
+        update { it.copy(spatial = value.sanitized()) }
 }
 
 class FakeLogger : AppLogger {

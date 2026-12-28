@@ -75,6 +75,7 @@ data class UserPreferences(
     val preferPdfium: Boolean = true,
     val keepScreenOn: Boolean = true,
     val showReadingProgress: Boolean = true,
+    val spatial: SpatialPreferences = SpatialPreferences(),
 ) {
     /** Historically selected voice name for a speech language, if any. */
     fun voiceFor(language: SpeechLanguage): String? = when (language) {

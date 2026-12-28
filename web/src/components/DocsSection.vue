@@ -9,11 +9,9 @@ import { asset } from '../utils/asset';
     <div class="container">
       <div class="section-head" v-reveal>
         <span class="eyebrow eyebrow--gold">Documentation</span>
-        <h2 class="section-title">Three LaTeX reports, <em>compiled to PDF.</em></h2>
+        <h2 class="section-title">Five LaTeX reports, <em>compiled to PDF.</em></h2>
         <p class="section-lead">
-          Written alongside the implementation: the pre-code architecture baseline, the
-          phase-by-phase implementation and verification report with known limitations, and
-          the measured performance report.
+          Written alongside the implementation: pre-code architecture baselines for the 2-D reader and spatial extension, phase-by-phase implementation and verification reports with honest hardware boundaries and known limitations, and the measured performance report.
         </p>
       </div>
 

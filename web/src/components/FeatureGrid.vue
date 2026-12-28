@@ -1,12 +1,14 @@
 <script setup>
 import {
   AudioLines,
+  Box,
   BookOpen,
   Bookmark,
   FolderOpen,
   Languages,
   Layers,
   Monitor,
+  Orbit,
   ScanText,
   Search,
   ShieldCheck,
@@ -24,6 +26,8 @@ const icons = {
   bookmark: Bookmark,
   folder: FolderOpen,
   shield: ShieldCheck,
+  box: Box,
+  orbit: Orbit,
 };
 </script>
 

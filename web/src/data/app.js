@@ -5,6 +5,18 @@ export const PORTFOLIO_URL = 'https://hdlopesrocha.github.io/';
 
 export const features = [
   {
+    icon: 'box',
+    title: 'ARCore & immersive spatial reading',
+    tag: 'Spatial',
+    body: 'Standard reading is preserved. ARCore AR mode renders the real camera feed with plane detection, validated manual anchored placement, 6-DoF physical movement and world-locked / reader-facing pages. Camera-less virtual mode uses a solid background, 3-DoF orientation and clearly labelled software locomotion — never presented as physical tracking. Lazy GLES2 page rendering, bounded cache and a collapsible spatial menu integrate TOC, thumbnails, search, OCR, annotations, bookmarks and TTS.',
+  },
+  {
+    icon: 'orbit',
+    title: 'Rotational navigation — 360°',
+    tag: 'Navigation',
+    body: 'Optional relative-yaw circular navigation: clockwise rotates to the next page, counterclockwise to the previous, with configurable degrees per page, sensitivity, transition speed, haptics, calibration and recentring. Modulo wrap, debounce, discontinuity rejection on jumps/gaps/speed, pause and tracking-loss re-anchoring and stationary drift compensation prevent accidental multi-page skips. Translation never triggers page navigation and software zoom never modifies tracking.',
+  },
+  {
     icon: 'monitor',
     title: 'PDFium tile renderer',
     tag: 'Rendering',
@@ -62,7 +74,7 @@ export const features = [
     icon: 'shield',
     title: 'Offline-first by construction',
     tag: 'Privacy',
-    body: 'No INTERNET permission. SAF folders and optionally browsed storage volumes are read in place through a bounded work-copy cache; thumbnails and TTS audio caches are size-limited and cleaned by a Worker. Hilt, Clean Architecture and MVVM across 18 Gradle modules.',
+    body: 'No INTERNET permission. SAF folders and optionally browsed storage volumes are read in place through a bounded work-copy cache; thumbnails and TTS audio caches are size-limited and cleaned by a Worker. Hilt, Clean Architecture and MVVM across 19 Gradle modules.',
   },
 ];
 
@@ -245,7 +257,8 @@ export const moduleGroups = [
       { name: 'search', note: 'full-library and in-document search UI' },
       { name: 'annotations', note: 'highlights, notes, geometry' },
       { name: 'bookmarks', note: 'page, passage and TTS bookmarks' },
-      { name: 'settings', note: 'voices, appearance, cache, diagnostics' },
+      { name: 'settings', note: 'voices, appearance, spatial prefs, cache, diagnostics' },
+      { name: 'spatial', note: 'ARCore session/anchors/planes, 3-DoF sensor fusion, GLES2 renderer, lazy cache, rotational 360° navigator, spatial menu' },
     ],
   },
 ];
@@ -258,10 +271,22 @@ export const docs = [
     body: 'Pre-implementation baseline: requirements, module boundaries, data model, rendering, text/structure pipeline, TTS, search, workers and performance budgets.',
   },
   {
+    file: 'docs/android_pdf_reader_spatial_architecture.pdf',
+    title: 'Spatial architecture',
+    pages: '13 pages',
+    body: 'Pre-implementation spatial baseline: repository audit, ARCore session/world tracking, camera-less sensor fusion, GLES2 rendering, cache budgets, 6-DoF maths, rotational 360° algorithm, persistence and honest hardware-test strategy.',
+  },
+  {
     file: 'docs/android_pdf_reader_implementation.pdf',
     title: 'Implementation',
     pages: '15 pages',
     body: 'Phase-by-phase implementation log, verification evidence, deviations, the gap-closure pass (FTS5, letter-spaced headings, TTS end-to-end, UI flows, direct storage browsing) and known limitations.',
+  },
+  {
+    file: 'docs/android_pdf_reader_spatial_implementation.pdf',
+    title: 'Spatial implementation',
+    pages: '10 pages',
+    body: 'Feature-by-feature status, ARCore/immersive rendering decisions, tracking provenance, rotational navigation rules, 32 new spatial unit tests, signed build evidence and the explicit hardware-verification boundary.',
   },
   {
     file: 'docs/android_pdf_reader_performance.pdf',
@@ -272,12 +297,12 @@ export const docs = [
 ];
 
 export const verification = [
-  '74 JVM unit tests, 0 failures',
-  '34 instrumented tests (33/34 in final v1.0.6 session; see release notes)',
-  'Viewer TTS Read page bar inset above 3-button and gesture navigation bars',
-  'Browse storage: existing SD-card folder opened in the viewer and added to the library (2 Compose flows)',
-  'Real FTS5 active through bundled SQLite 2.5.2',
-  'End-to-end Google TTS: buffered Media3 + streaming with 52 precise ranges',
+  '106 JVM unit tests, 0 failures (74 existing + 32 new spatial tests)',
+  'Signed release v1.1.0: v1/v2/v3 signatures, 4-byte zipalign, debuggable=false, ARCore 1.45.0 optional',
+  'Debug APK and instrumented-test APK compile with 19 Gradle modules',
+  'Rotational 360°: 12 unit tests for wrap, thresholds, calibration, discontinuities, debounce and drift',
+  'Spatial maths/layout/picking/placement: 17 tests; preferences persistence: 3 tests',
+  'No emulator/device/headset available: ARCore, real 6-DoF, GL runtime and spatial UI are hardware-unverified',
+  'Previous 2-D emulator verification (v1.0.6): 34 instrumented tests, FTS5, OCR, TTS, storage browsing',
   'Real 11-page paper: 8 clean sections, title & citations excluded',
-  '8 automated Compose viewer-flow tests (Read aloud toolbar, pinch zoom, page restore, TTS seek)',
 ];

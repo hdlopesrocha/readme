@@ -14,7 +14,7 @@ npm run build   # syncs assets, builds web/dist
 `npm run build` runs `scripts/sync-assets.mjs` first, which:
 
 - copies `docs/screenshots/web/*.webp` to `public/media/screens/`;
-- copies the three LaTeX report PDFs from `docs/` to `public/docs/`;
+- copies the five LaTeX report PDFs from `docs/` to `public/docs/`;
 - validates `releases/PDFReader-v<version>.apk` and `releases/PDFReader-latest.apk` against
   `releases/SHA256SUMS` and generates `public/downloads/release.json` with the download URLs,
   sizes, hashes and signer certificate fingerprint.

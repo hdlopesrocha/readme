@@ -19,6 +19,7 @@ import com.pdfreader.core.common.model.PdfPageInfo
 import com.pdfreader.core.common.model.Priority
 import com.pdfreader.core.common.model.ProcessingCoordinator
 import com.pdfreader.core.common.model.ReaderTheme
+import com.pdfreader.core.common.model.ReadingMode
 import com.pdfreader.core.common.model.ReadingProgress
 import com.pdfreader.core.common.model.SearchHit
 import com.pdfreader.core.common.model.SearchRequest
@@ -95,6 +96,7 @@ data class ViewerUiState(
     val structureBuilding: Boolean = false,
     val structureProgress: Pair<Int, Int>? = null,
     val isFavorite: Boolean = false,
+    val spatialReadingMode: ReadingMode = ReadingMode.STANDARD,
 )
 
 @HiltViewModel
@@ -177,6 +179,7 @@ class ViewerViewModel @Inject constructor(
                         sections = bundle.sections,
                         appThemeMode = bundle.prefs.themeMode,
                         followPlayback = bundle.prefs.followPlayback,
+                        spatialReadingMode = bundle.prefs.spatial.readingMode,
                     )
                     if (!prefsInitialised) {
                         prefsInitialised = true

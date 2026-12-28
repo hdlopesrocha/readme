@@ -20,6 +20,7 @@ media3 = "1.5.1"
 mlkitTextRecognition = "16.0.1"
 pdfium = "1.9.2"
 pdfbox = "2.0.27.0"
+arcore = "1.45.0"
 androidxTestJunit = "1.2.1"
 androidxTestCore = "1.6.1"
 androidxTestRunner = "1.6.2"
@@ -69,6 +70,7 @@ androidx-media3-common = { module = "androidx.media3:media3-common", version.ref
 mlkit-text-recognition = { module = "com.google.mlkit:text-recognition", version.ref = "mlkitTextRecognition" }
 pdfium-android = { module = "com.github.mhiew:pdfium-android", version.ref = "pdfium" }
 pdfbox-android = { module = "com.tom-roush:pdfbox-android", version.ref = "pdfbox" }
+arcore = { module = "com.google.ar:core", version.ref = "arcore" }
 
 hilt-android = { module = "com.google.dagger:hilt-android", version.ref = "hilt" }
 hilt-compiler = { module = "com.google.dagger:hilt-android-compiler", version.ref = "hilt" }

@@ -33,9 +33,11 @@ import com.pdfreader.feature.library.LibraryRoute
 import com.pdfreader.feature.library.StorageBrowserRoute
 import com.pdfreader.feature.search.SearchRoute
 import com.pdfreader.feature.settings.SettingsRoute
+import com.pdfreader.feature.spatial.SpatialRoute
 import com.pdfreader.feature.tts.ui.AudioRoute
 import com.pdfreader.feature.tts.ui.PlayerRoute
 import com.pdfreader.feature.viewer.ViewerRoute
+import com.pdfreader.core.common.model.ReadingMode
 
 object Routes {
     const val LIBRARY = "library"
@@ -53,6 +55,10 @@ object Routes {
     fun viewer(documentId: String, page: Int = 0, query: String = ""): String {
         val base = "viewer/$documentId?page=$page"
         return if (query.isBlank()) base else "$base&query=${Uri.encode(query)}"
+    }
+    fun spatial(documentId: String, page: Int = 0, mode: ReadingMode): String {
+        val modeArg = if (mode == ReadingMode.AR) "ar" else "virtual"
+        return "spatial/$documentId?page=$page&mode=$modeArg"
     }
 }
 
@@ -150,6 +156,21 @@ fun AppNavigation() {
                 ViewerRoute(
                     onBack = { navController.popBackStack() },
                     onOpenPlayer = { navController.navigate(Routes.PLAYER) },
+                    onOpenSpatial = { docId, page, mode -> navController.navigate(Routes.spatial(docId, page, mode)) },
+                )
+            }
+            composable(
+                route = "spatial/{documentId}?page={page}&mode={mode}",
+                arguments = listOf(
+                    navArgument("documentId") { type = NavType.StringType },
+                    navArgument("page") { type = NavType.IntType; defaultValue = 0 },
+                    navArgument("mode") { type = NavType.StringType; defaultValue = "virtual" },
+                ),
+            ) {
+                SpatialRoute(
+                    onBack = { navController.popBackStack() },
+                    onOpenPlayer = { navController.navigate(Routes.PLAYER) },
+                    onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                 )
             }
             composable(Routes.SEARCH) {

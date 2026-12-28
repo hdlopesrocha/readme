@@ -67,6 +67,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -144,6 +145,7 @@ import com.pdfreader.core.common.model.HighlightBox
 import com.pdfreader.core.common.model.HighlightColor
 import com.pdfreader.core.common.model.PageRect
 import com.pdfreader.core.common.model.Priority
+import com.pdfreader.core.common.model.ReadingMode
 import com.pdfreader.core.common.model.ReaderTheme
 import com.pdfreader.core.common.model.SnippetSegment
 import com.pdfreader.core.common.model.TextBlock
@@ -197,6 +199,7 @@ private fun HighlightColor.toColor(): Color = when (this) {
 fun ViewerRoute(
     onBack: () -> Unit,
     onOpenPlayer: () -> Unit,
+    onOpenSpatial: (documentId: String, page: Int, mode: ReadingMode) -> Unit,
     viewModel: ViewerViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -213,7 +216,15 @@ fun ViewerRoute(
             viewModel.onLeaving()
         }
     }
-    ViewerScreen(state = state, tts = tts, highlight = highlight, viewModel = viewModel, onBack = onBack, onOpenPlayer = onOpenPlayer)
+    ViewerScreen(
+        state = state,
+        tts = tts,
+        highlight = highlight,
+        viewModel = viewModel,
+        onBack = onBack,
+        onOpenPlayer = onOpenPlayer,
+        onOpenSpatial = { mode -> onOpenSpatial(viewModel.documentId, state.currentPage, mode) },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -225,6 +236,7 @@ fun ViewerScreen(
     viewModel: ViewerViewModel,
     onBack: () -> Unit,
     onOpenPlayer: () -> Unit,
+    onOpenSpatial: (ReadingMode) -> Unit,
 ) {
     val appDark = state.appThemeMode.isDark()
     val resolvedReader = state.readerTheme.resolve(appDark)
@@ -236,6 +248,7 @@ fun ViewerScreen(
     var showAnnotations by remember { mutableStateOf(false) }
     var showGoTo by remember { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
+    var showSpatialDialog by remember { mutableStateOf(false) }
     var annotationMode by remember { mutableStateOf(false) }
     var annotationColor by remember { mutableStateOf(HighlightColor.YELLOW) }
     var noteTarget by remember { mutableStateOf<Triple<Int, PageRect, TextBlock?>?>(null) }
@@ -303,6 +316,18 @@ fun ViewerScreen(
                             tint = if (ttsActiveForDoc) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    IconButton(
+                        onClick = {
+                            val preferred = state.spatialReadingMode
+                            if (preferred == ReadingMode.AR || preferred == ReadingMode.VIRTUAL_IMMERSIVE) {
+                                onOpenSpatial(preferred)
+                            } else {
+                                showSpatialDialog = true
+                            }
+                        },
+                    ) {
+                        Icon(Icons.Filled.ViewInAr, contentDescription = "Spatial reading")
+                    }
                     IconButton(onClick = { showSearch = true }) { Icon(Icons.Filled.Search, contentDescription = "Search in document") }
                     IconButton(onClick = { viewModel.addPageBookmark() }) {
                         val hasPageBookmark = state.bookmarks.any { it.pageIndex == state.currentPage && it.kind == BookmarkKind.PAGE }
@@ -361,6 +386,16 @@ fun ViewerScreen(
                                 text = { Text("Read aloud from page ${state.currentPage + 1}") },
                                 leadingIcon = { Icon(Icons.Filled.PlayArrow, contentDescription = null) },
                                 onClick = { viewModel.ttsSeekToCurrentPage(); showMore = false },
+                            )
+                            HorizontalDivider()
+                            MenuLabel("Spatial reading")
+                            DropdownMenuItem(
+                                text = { Text("Augmented Reality (AR) reading") },
+                                onClick = { showMore = false; onOpenSpatial(ReadingMode.AR) },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Virtual immersive reading") },
+                                onClick = { showMore = false; onOpenSpatial(ReadingMode.VIRTUAL_IMMERSIVE) },
                             )
                             HorizontalDivider()
                             MenuLabel("Page appearance")
@@ -523,6 +558,26 @@ fun ViewerScreen(
             pageCount = state.pageCount,
             onDismiss = { showGoTo = false },
             onGo = { page -> viewModel.jumpToPage(page - 1); showGoTo = false },
+        )
+    }
+    if (showSpatialDialog) {
+        AlertDialog(
+            onDismissRequest = { showSpatialDialog = false },
+            title = { Text("Spatial reading") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Choose a spatial environment. Standard reading stays available at any time.")
+                    Button(
+                        onClick = { showSpatialDialog = false; onOpenSpatial(ReadingMode.AR) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Augmented Reality (AR)") }
+                    Button(
+                        onClick = { showSpatialDialog = false; onOpenSpatial(ReadingMode.VIRTUAL_IMMERSIVE) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Virtual immersive (no camera)") }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showSpatialDialog = false }) { Text("Cancel") } },
         )
     }
 }

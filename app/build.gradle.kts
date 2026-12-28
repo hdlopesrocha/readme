@@ -20,8 +20,8 @@ android {
 
     defaultConfig {
         applicationId = "com.pdfreader.app"
-        versionCode = 7
-        versionName = "1.0.6"
+        versionCode = 8
+        versionName = "1.1.0"
         ndk {
             // Ship every ABI Android 8.0+ devices and emulators use (32/64-bit ARM and x86)
             // so the release APK installs on any device or AVD.
@@ -87,6 +87,7 @@ dependencies {
     implementation(project(":feature:annotations"))
     implementation(project(":feature:bookmarks"))
     implementation(project(":feature:settings"))
+    implementation(project(":feature:spatial"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
